@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   // the voice model keeps its own cache; don't store it twice
   if (/huggingface\.co|hf\.co|xethub|cdn-lfs/.test(u.hostname)) return;
   const same = u.origin === location.origin;
-  const fresh = same || /app\.html$|catalog\.json$|index\.json$|audio\.json$/.test(u.pathname);
+  const fresh = same || /app\.html$|catalog\.json$|index\.json$|audio\.json$|george\.json$/.test(u.pathname);
   e.respondWith(caches.open(C).then(async c => {
     const hit = await c.match(e.request);
     const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });

@@ -397,7 +397,7 @@ const synth = window.speechSynthesis || null;
 const useT = () => !!(tts && ttsVoices.includes(prefs.voice));
 const KV = {heart: ['af_heart','Heart'], bella: ['af_bella','Bella'], michael: ['am_michael','Michael'], fenrir: ['am_fenrir','Fenrir'], puck: ['am_puck','Puck'], george: ['bm_george','George (British)'], fable: ['bm_fable','Fable (British)']};
 const useK = () => !!KV[prefs.voice];
-let kms = 0, ksec = 0, kn = 0, kslow = false; let kw = null, kseq = 0, kpend = new Map(), kq = new Map(), kstop = null, kready = false, kdev = '';
+let kms = 0, ksec = 0, kn = 0, kslow = false, kup = [], KAHEAD = 16; let kw = null, kseq = 0, kpend = new Map(), kq = new Map(), kstop = null, kready = false, kdev = '';
 const kaud = new Audio(); kaud.preload = 'auto';
 function kworker(){
   if (kw) return kw;
@@ -406,9 +406,10 @@ function kworker(){
     if (m.type === 'progress'){ const t = 'Getting the ' + KV[prefs.voice||'george'][1] + ' voice ready, one time only: ' + Math.round(100*m.loaded/m.total) + '%'; $('#pstat').textContent = t; kmsg(t); }
     else if (m.type === 'ready'){ kready = true; kdev = m.dev; kmsg(''); }
     else if (m.type === 'fail'){ kmsg('The natural voice could not load. Check the connection and press play again.'); }
-    else { if (m.type === 'audio'){ kms += m.ms; ksec += m.secs; if (++kn === 4 && !kslow && kms / 1000 > ksec * 1.15 / prefs.rate){ kslow = true; kmsg('This phone builds the natural voice a little slower than it reads, so you may hear short pauses. Fewer pauses: plug in and close other apps.'); setTimeout(() => kmsg(''), 9000); } } const r = kpend.get(m.id); if (r){ kpend.delete(m.id); m.type === 'audio' ? r.res(m.blob) : r.rej(new Error(m.msg)); } } };
+    else { if (m.type === 'audio'){ kms += m.ms; ksec += m.secs; ++kn; if (kn === 6){ try { store.set('kspeed', {x: +(ksec / (kms / 1000)).toFixed(2), dev: kdev, at: Date.now()}); kshow(); } catch(e){} } } const r = kpend.get(m.id); if (r){ kpend.delete(m.id); m.type === 'audio' ? r.res(m.blob) : r.rej(new Error(m.msg)); } } };
   return kw;
 }
+function kshow(){ const v = store.get('kspeed', null), sel = document.getElementById('voice'); if (!sel) return; let el = document.getElementById('kspd'); if (!el){ el = document.createElement('div'); el.id = 'kspd'; el.style.cssText = 'font-size:13px;opacity:.75;margin-top:6px'; sel.after(el); } el.textContent = v ? 'Natural voice speed on this phone: ' + v.x + '\u00d7 real time (' + v.dev + '). Above 1 plays smoothly.' : ''; }
 function kmsg(t){ const el = document.getElementById('kmsg'); if (el){ el.textContent = t; el.hidden = !t; } }
 function kpieces(t){ const out = []; const ss = t.match(/[^.!?;:]+(?:[.!?;:]+["'”’)\]]*|$)\s*/g) || [t]; let cur = '';
   for (let x of ss){ while (x.length > 320){ let k = x.lastIndexOf(', ', 320); if (k < 80) k = x.lastIndexOf(' ', 320); if (k < 40) k = 320; if (cur){ out.push(cur.trim()); cur = ''; } out.push(x.slice(0, k+1).trim()); x = x.slice(k+1); }
@@ -416,12 +417,19 @@ function kpieces(t){ const out = []; const ss = t.match(/[^.!?;:]+(?:[.!?;:]+["'
   if (cur.trim()) out.push(cur.trim()); return out.filter(x => /\w/.test(x)); }
 function kgen(text){ const key = prefs.voice + '|' + text; if (kq.has(key)) return kq.get(key).p;
   const id = ++kseq; const p = new Promise((res, rej) => { kpend.set(id, {res, rej}); kworker().postMessage({id, text, voice: KV[prefs.voice][0]}); });
-  p.catch(() => { if (kq.get(key) && kq.get(key).id === id) kq.delete(key); });
-  kq.set(key, {id, p}); while (kq.size > 300) kq.delete(kq.keys().next().value); return p; }
-function kahead(bl, i, skip){ const ids = []; let n = 0; for (let j = i; j < bl.length && n < 8; j++){ let t = bl[j].textContent; if (j === i && skip) t = t.slice(skip); for (const part of chunks(t)) for (const pc of kpieces(speakable(part))){ if (n++ >= 8) break; kgen(pc); ids.push(kq.get(prefs.voice + '|' + pc).id); } } return ids; }
+  const ent = {id, p, ok: false}; p.then(() => { ent.ok = true; }, () => { if (kq.get(key) === ent) kq.delete(key); });
+  kq.set(key, ent); while (kq.size > 300) kq.delete(kq.keys().next().value); return p; }
+function kahead(bl, i, skip){ const ids = []; kup = []; let n = 0; for (let j = i; j < bl.length && n < KAHEAD; j++){ let t = bl[j].textContent; if (j === i && skip) t = t.slice(skip); for (const part of chunks(t)) for (const pc of kpieces(speakable(part))){ if (n++ >= KAHEAD) break; kgen(pc); ids.push(kq.get(prefs.voice + '|' + pc).id); kup.push(prefs.voice + '|' + pc); } } return ids; }
 function kcancel(keep){ if (kw) kw.postMessage({type: 'cancel', keep: keep || []}); }
 async function kplay(text, my){
   if (!kready) $('#pstat').textContent = 'Getting the ' + KV[prefs.voice][1] + ' voice ready…';
+  const key = prefs.voice + '|' + text; const ent0 = kq.get(key);
+  if (kn >= 2 && !(ent0 && ent0.ok)){
+    $('#pstat').textContent = 'Building the voice ahead so it reads smoothly…'; kmsg('Building the voice ahead so it reads smoothly…');
+    const k0 = kup.indexOf(key), ahead = (k0 >= 0 ? kup.slice(k0, k0 + 6) : [key]).map(k => kq.get(k)).filter(Boolean);
+    const t0 = Date.now(); while (my === runId && Date.now() - t0 < 60000 && !ahead.every(x => x.ok)) await new Promise(r => setTimeout(r, 250));
+    kmsg('');
+  }
   const blob = await kgen(text); if (my !== runId) return;
   const url = URL.createObjectURL(blob);
   try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true;
@@ -436,6 +444,7 @@ function chunks(t){ t = t.replace(/\s+/g,' ').trim(); const out = []; while (t.l
 function fillVoices(){
   const sel = $('#voice'); let opts = [];
   if (synth) opts = synth.getVoices().filter(v => /^en/i.test(v.lang)).map(v => [v.name, v.name + ' (' + v.lang + ', on this device, free)']);
+  setTimeout(kshow, 0);
   opts = Object.entries(KV).map(([k, v]) => [k, 'Natural voice: ' + v[1] + (k === 'george' ? ' (default, free, no Claude)' : k === 'heart' ? ' (closest to Buttery, free, no Claude)' : ' (free, no Claude)')]).concat(opts);
   if (tts) opts = opts.concat(ttsVoices.map(v => [v, 'Claude voice: ' + v + ' (uses Claude)']));
   sel.innerHTML = opts.length ? opts.map(([v,l]) => `<option value="${esc(v)}"${v===prefs.voice?' selected':''}>${esc(l)}</option>`).join('') : '<option>Device default</option>';
@@ -530,7 +539,7 @@ $('#setb').onclick = () => sheet('set', $('#set').hidden);
 $('#fs').oninput = e => { prefs.fs = +e.target.value; store.set('prefs',prefs); applyPrefs(); };
 $('#mw').oninput = e => { prefs.mw = +e.target.value; store.set('prefs',prefs); applyPrefs(); };
 $('#rate').oninput = e => { prefs.rate = +e.target.value; store.set('prefs',prefs); try{ tts && tts.setRate && tts.setRate(prefs.rate); }catch(x){} try{ kaud.playbackRate = prefs.rate; }catch(x){} };
-$('#voice').onchange = e => { prefs.voice = e.target.value; store.set('prefs',prefs); AUD = useK() ? {} : AUD0; if (useK()) kworker().postMessage({type:'warm'}); countText(); renderChips(); renderShelves(); renderHero(); if (speaking){ const b = curBlock; stopReading(); startReading(b); } };
+$('#voice').onchange = e => { prefs.voice = e.target.value; store.set('prefs',prefs); AUD = audPick(); if (useK()) kworker().postMessage({type:'warm'}); countText(); renderChips(); renderShelves(); renderHero(); if (speaking){ const b = curBlock; stopReading(); startReading(b); } };
 $('#q').oninput = renderShelves;
 addEventListener('keydown', e => {
   if ($('#reader').hidden || e.target.matches('input,select')) return;
@@ -540,7 +549,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape'){ if (!$('#toc').hidden || !$('#set').hidden){ sheet('toc',false); sheet('set',false); } else home(); }
 });
 /* ---------- Listen: audiobooks ---------- */
-let AUD0 = {}; let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
+let AUD0 = {}, GAUD = {}; const audPick = () => useK() ? (prefs.voice === 'george' ? GAUD : {}) : AUD0; let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
 const au = $('#au');
 const fmt = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
 const hm = s => { const h = Math.floor(s/3600), m = Math.round(s%3600/60); return h ? `${h} h ${m} m` : `${Math.max(1,m)} min`; };
@@ -749,7 +758,7 @@ if (synth) { fillVoices(); synth.onvoiceschanged = fillVoices; }
 window.claude?.use?.('tts').then(t => { if (t) { tts = t; fillVoices(); } }).catch(() => {});
 (OFFLINE ? loadScript('catalog.js', '__catalog') : fetch(LIB + 'catalog.json').then(r => r.json())).then(d => {
   cat = d; setMode(mode); route();
-  if (!OFFLINE) fetch('audio.json').then(r => r.ok ? r.json() : {}).then(a => { AUD0 = a || {}; AUD = useK() ? {} : AUD0; countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
+  if (!OFFLINE) fetch('audio.json').then(r => r.ok ? r.json() : {}).then(a => { AUD0 = a || {}; AUD = audPick(); fetch('george.json').then(r => r.ok ? r.json() : {}).then(g => { GAUD = g || {}; AUD = audPick(); countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {}); countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
 }).catch(() => { $('#shelves').innerHTML = '<p class="empty">The catalog didn\'t load. Reload the page to try again.</p>'; });
 }
 </script>
