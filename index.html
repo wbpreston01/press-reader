@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Press Reader"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#8c1d2b"><style>:root{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>Press Reader</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Press Reader"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><meta name="theme-color" content="#8c1d2b"><style>:root{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>Press Reader</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -260,7 +260,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const store = {get(k,d){try{const v=localStorage.getItem('pr:'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('pr:'+k,JSON.stringify(v))}catch(e){}}};
 const GROUPS = [['1 Freshman','Freshman year'],['2 Sophomore','Sophomore year'],['3 Junior','Junior year'],['4 Senior','Senior year'],['4 Senior/Science Papers','Senior laboratory: science papers'],['5 Also in the Picture/Ptolemy','Ptolemy'],['5 Also in the Picture','Also in the photo'],['6 World History Companions','World history companions (Education Empire)'],['7 More Shakespeare','The rest of Shakespeare\'s plays']];
 const CLOTH = ['#7a1f2b','#1f3566','#24503a','#8a5a12','#3d2a5c','#5a2a17','#2b4f5e','#6b1d45','#3f4a1c','#1d2b3a','#8b3a1e','#244a6b'];
-let cat = [], filter = '', book = null, ci = 0, prefs = Object.assign({fs:19, mw:680, t:'', rate:1, voice:''}, store.get('prefs', {}));
+let cat = [], filter = '', book = null, ci = 0, prefs = Object.assign({fs:19, mw:680, t:'', rate:1, voice:''}, store.get('prefs', {})); if (!prefs.kmig){ prefs.voice = 'heart'; prefs.kmig = 1; store.set('prefs', prefs); }
 let pos = store.get('pos', {});
 
 function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
@@ -395,11 +395,48 @@ let curBlock = 0, wake = null;
 let tts = null, speaking = false, paused = false, runId = 0, ttsVoices = ['buttery','airy','glassy','rounded'];
 const synth = window.speechSynthesis || null;
 const useT = () => !!(tts && ttsVoices.includes(prefs.voice));
+const KV = {heart: ['af_heart','Heart'], bella: ['af_bella','Bella'], michael: ['am_michael','Michael'], george: ['bm_george','George']};
+const useK = () => !!KV[prefs.voice];
+let kms = 0, ksec = 0, kn = 0, kslow = false; let kw = null, kseq = 0, kpend = new Map(), kq = new Map(), kstop = null, kready = false, kdev = '';
+const kaud = new Audio(); kaud.preload = 'auto';
+function kworker(){
+  if (kw) return kw;
+  kw = new Worker('kworker.js', {type: 'module'});
+  kw.onmessage = e => { const m = e.data;
+    if (m.type === 'progress'){ const t = 'Getting the ' + KV[prefs.voice||'heart'][1] + ' voice ready, one time only: ' + Math.round(100*m.loaded/m.total) + '%'; $('#pstat').textContent = t; kmsg(t); }
+    else if (m.type === 'ready'){ kready = true; kdev = m.dev; kmsg(''); }
+    else if (m.type === 'fail'){ kmsg('The natural voice could not load. Check the connection and press play again.'); }
+    else { if (m.type === 'audio'){ kms += m.ms; ksec += m.secs; if (++kn === 4 && !kslow && kms / 1000 > ksec * 1.15 / prefs.rate){ kslow = true; kmsg('This phone builds the natural voice a little slower than it reads, so you may hear short pauses. Fewer pauses: plug in and close other apps.'); setTimeout(() => kmsg(''), 9000); } } const r = kpend.get(m.id); if (r){ kpend.delete(m.id); m.type === 'audio' ? r.res(m.blob) : r.rej(new Error(m.msg)); } } };
+  return kw;
+}
+function kmsg(t){ const el = document.getElementById('kmsg'); if (el){ el.textContent = t; el.hidden = !t; } }
+function kpieces(t){ const out = []; const ss = t.match(/[^.!?;:]+(?:[.!?;:]+["'”’)\]]*|$)\s*/g) || [t]; let cur = '';
+  for (let x of ss){ while (x.length > 320){ let k = x.lastIndexOf(', ', 320); if (k < 80) k = x.lastIndexOf(' ', 320); if (k < 40) k = 320; if (cur){ out.push(cur.trim()); cur = ''; } out.push(x.slice(0, k+1).trim()); x = x.slice(k+1); }
+    if ((cur + x).length > 320 && cur){ out.push(cur.trim()); cur = ''; } cur += x; }
+  if (cur.trim()) out.push(cur.trim()); return out.filter(x => /\w/.test(x)); }
+function kgen(text){ const key = prefs.voice + '|' + text; if (kq.has(key)) return kq.get(key).p;
+  const id = ++kseq; const p = new Promise((res, rej) => { kpend.set(id, {res, rej}); kworker().postMessage({id, text, voice: KV[prefs.voice][0]}); });
+  p.catch(() => { if (kq.get(key) && kq.get(key).id === id) kq.delete(key); });
+  kq.set(key, {id, p}); while (kq.size > 300) kq.delete(kq.keys().next().value); return p; }
+function kahead(bl, i, skip){ const ids = []; let n = 0; for (let j = i; j < bl.length && n < 8; j++){ let t = bl[j].textContent; if (j === i && skip) t = t.slice(skip); for (const part of chunks(t)) for (const pc of kpieces(speakable(part))){ if (n++ >= 8) break; kgen(pc); ids.push(kq.get(prefs.voice + '|' + pc).id); } } return ids; }
+function kcancel(keep){ if (kw) kw.postMessage({type: 'cancel', keep: keep || []}); }
+async function kplay(text, my){
+  if (!kready) $('#pstat').textContent = 'Getting the ' + KV[prefs.voice][1] + ' voice ready…';
+  const blob = await kgen(text); if (my !== runId) return;
+  const url = URL.createObjectURL(blob);
+  try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true;
+    await new Promise((res, rej) => { kstop = () => rej({error: 'interrupted'}); kaud.onended = res; kaud.onerror = res; kaud.play().catch(err => { if (err && err.name === 'NotAllowedError') rej(err); }); });
+  } finally { kstop = null; URL.revokeObjectURL(url); }
+  if (book && L && L.kind === 'voice') $('#pstat').textContent = 'Reading ' + book.c[ci].h;
+}
+function kstopAll(){ try { kaud.pause(); } catch(e){} if (kstop) kstop(); kcancel(); }
+
 function blocks(){ return [...$('#art').querySelectorAll('h1,h2,h3,h4,p,li,blockquote,dd,pre,td')].filter(e => !e.closest('li p') && e.textContent.trim().length > 1 && !e.querySelector('p,li')); }
 function chunks(t){ t = t.replace(/\s+/g,' ').trim(); const out = []; while (t.length > 1800){ let k = t.lastIndexOf('. ', 1800); if (k < 400) k = t.lastIndexOf(' ', 1800); out.push(t.slice(0, k+1)); t = t.slice(k+1).trim(); } if (t) out.push(t); return out; }
 function fillVoices(){
   const sel = $('#voice'); let opts = [];
   if (synth) opts = synth.getVoices().filter(v => /^en/i.test(v.lang)).map(v => [v.name, v.name + ' (' + v.lang + ', on this device, free)']);
+  opts = Object.entries(KV).map(([k, v]) => [k, 'Natural voice: ' + v[1] + (k === 'heart' ? ' (closest to Buttery, free, no Claude)' : ' (free, no Claude)')]).concat(opts);
   if (tts) opts = opts.concat(ttsVoices.map(v => [v, 'Claude voice: ' + v + ' (uses Claude)']));
   sel.innerHTML = opts.length ? opts.map(([v,l]) => `<option value="${esc(v)}"${v===prefs.voice?' selected':''}>${esc(l)}</option>`).join('') : '<option>Device default</option>';
 }
@@ -417,6 +454,7 @@ function speakable(t){
 }
 async function speakOne(text, my){
   text = speakable(text); if (!text) return;
+  if (useK()){ const ps = kpieces(text); let nx = false; for (let k = 0; k < ps.length; k++){ if (my !== runId) return; ps.slice(k+1, k+4).forEach(x => kgen(x)); if (!nx && k + 3 >= ps.length){ nx = true; const bl = blocks(); if (curBlock + 1 < bl.length) kahead(bl, curBlock + 1); } await kplay(ps[k], my); } return; }
   if (useT()){ await tts.speak(text, {rate: prefs.rate, voice: prefs.voice}); return; }
   if (!synth) throw new Error('none');
   await new Promise((res, rej) => { const u = new SpeechSynthesisUtterance(text); u.rate = prefs.rate; const v = synth.getVoices().find(v => v.name === prefs.voice); if (v) u.voice = v; u.onend = res; u.onerror = e => (e.error === 'interrupted' || e.error === 'canceled') ? rej(e) : res(); synth.speak(u); });
@@ -434,6 +472,7 @@ async function startReading(fromIdx, fromChar){
     curBlock = i; pos[book.id] = Object.assign({}, pos[book.id] || {}, {c: ci, b: i, at: Date.now()}); store.set('pos', pos); syncSoon();
     $('#carch').textContent = book.c[ci].h; $('#cartext').textContent = bl[i].textContent.replace(/\s+/g,' ').trim().slice(0, 600);
     voiceTick(i, bl.length, bl[i].textContent);
+    if (useK()) kcancel(kahead(bl, i));
     let txt = bl[i].textContent;
     if (fromChar && i === fromIdx){ txt = txt.slice(fromChar); fromChar = 0; }
     for (const part of chunks(txt)){
@@ -446,7 +485,7 @@ async function startReading(fromIdx, fromChar){
   if (my === runId && ci < book.c.length - 1){ showChapter(ci + 1); await new Promise(r => setTimeout(r, 400)); if (my === runId) startReading(0); }
   else if (my === runId) stopReading();
 }
-function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
+function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
 $('#listen').onclick = () => speaking ? stopReading() : startReading();
 /* ---------- car mode ---------- */
 function carState(){ $('#cplay').textContent = speaking && !paused ? '❚❚' : '▶'; }
@@ -455,7 +494,7 @@ function wakeOff(){ try { wake && wake.release(); } catch(e){} wake = null; }
 function openCar(){ if (!book) return; $('#car').hidden = false; $('#carbook').textContent = book.meta.t + ' · ' + book.meta.a; $('#carch').textContent = book.c[ci].h; $('#cspeed').value = String(prefs.rate); carState(); wakeOn(); }
 function closeCar(){ $('#car').hidden = true; wakeOff(); }
 $('#carb').onclick = openCar; $('#carx').onclick = closeCar;
-$('#cplay').onclick = () => { if (!speaking) startReading(); else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} carState(); } };
+$('#cplay').onclick = () => { if (!speaking) startReading(); else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} carState(); } };
 function jump(d){ const n = blocks().length; const to = Math.max(0, Math.min(n - 1, curBlock + d)); stopReading(); startReading(to); }
 $('#cprev').onclick = () => jump(-1); $('#cnext').onclick = () => jump(1);
 $('#cchap').onclick = () => { if (ci < book.c.length - 1){ stopReading(); showChapter(ci + 1); setTimeout(() => startReading(0), 300); } };
@@ -463,7 +502,7 @@ $('#cspeed').onchange = e => { prefs.rate = +e.target.value; store.set('prefs', 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#car').hidden) wakeOn(); });
 $('#pstop').onclick = stopReading;
 $('#ppause').onclick = () => { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚';
-  try { if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} };
+  try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} };
 document.addEventListener('click', e => {
   if (!book || $('#reader').hidden || !e.target.closest('#art') || e.target.closest('a')) return;
   if (String(window.getSelection && window.getSelection()).trim()) return;
@@ -490,8 +529,8 @@ $('#tocb').onclick = () => sheet('toc', $('#toc').hidden);
 $('#setb').onclick = () => sheet('set', $('#set').hidden);
 $('#fs').oninput = e => { prefs.fs = +e.target.value; store.set('prefs',prefs); applyPrefs(); };
 $('#mw').oninput = e => { prefs.mw = +e.target.value; store.set('prefs',prefs); applyPrefs(); };
-$('#rate').oninput = e => { prefs.rate = +e.target.value; store.set('prefs',prefs); try{ tts && tts.setRate && tts.setRate(prefs.rate); }catch(x){} };
-$('#voice').onchange = e => { prefs.voice = e.target.value; store.set('prefs',prefs); };
+$('#rate').oninput = e => { prefs.rate = +e.target.value; store.set('prefs',prefs); try{ tts && tts.setRate && tts.setRate(prefs.rate); }catch(x){} try{ kaud.playbackRate = prefs.rate; }catch(x){} };
+$('#voice').onchange = e => { prefs.voice = e.target.value; store.set('prefs',prefs); AUD = useK() ? {} : AUD0; if (useK()) kworker().postMessage({type:'warm'}); countText(); renderChips(); renderShelves(); renderHero(); if (speaking){ const b = curBlock; stopReading(); startReading(b); } };
 $('#q').oninput = renderShelves;
 addEventListener('keydown', e => {
   if ($('#reader').hidden || e.target.matches('input,select')) return;
@@ -501,7 +540,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape'){ if (!$('#toc').hidden || !$('#set').hidden){ sheet('toc',false); sheet('set',false); } else home(); }
 });
 /* ---------- Listen: audiobooks ---------- */
-let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
+let AUD0 = {}; let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
 const au = $('#au');
 const fmt = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
 const hm = s => { const h = Math.floor(s/3600), m = Math.round(s%3600/60); return h ? `${h} h ${m} m` : `${Math.max(1,m)} min`; };
@@ -603,7 +642,7 @@ function voiceTick(i, n, t){ if (!L || L.kind !== 'voice' || !book || book.id !=
 function toggle(){ if (!L) return; setTimeout(syncNow, 300);
   if (L.kind === 'studio'){ if (au.paused){ if (curSeg < 0) seekG(lp[L.id] && !lp[L.id].done ? lp[L.id].g : 0, true); else au.play().catch(()=>{}); } else au.pause(); }
   else { if (!speaking){ (async () => { if (!book || book.id !== L.id) await openBook(L.id, pos[L.id] ? pos[L.id].c : 0, 0, true); startReading(); })(); }
-    else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} } }
+    else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} } }
   setTimeout(apSync, 50); }
 function skip(d){ if (!L) return; if (L.kind === 'studio') seekG(curG() + d * 30, !au.paused); else jump(d); }
 function chapterStep(d){ if (!L) return;
@@ -710,9 +749,10 @@ if (synth) { fillVoices(); synth.onvoiceschanged = fillVoices; }
 window.claude?.use?.('tts').then(t => { if (t) { tts = t; fillVoices(); } }).catch(() => {});
 (OFFLINE ? loadScript('catalog.js', '__catalog') : fetch(LIB + 'catalog.json').then(r => r.json())).then(d => {
   cat = d; setMode(mode); route();
-  if (!OFFLINE) fetch('audio.json').then(r => r.ok ? r.json() : {}).then(a => { AUD = a || {}; countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
+  if (!OFFLINE) fetch('audio.json').then(r => r.ok ? r.json() : {}).then(a => { AUD0 = a || {}; AUD = useK() ? {} : AUD0; countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
 }).catch(() => { $('#shelves').innerHTML = '<p class="empty">The catalog didn\'t load. Reload the page to try again.</p>'; });
 }
 </script>
 
-<script>if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script></body></html>
+<div id="kmsg" hidden style="position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1d1a17;color:#fff;padding:10px 14px;border-radius:10px;font:14px/1.35 system-ui,sans-serif;z-index:9999;max-width:88vw;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.3)"></div>
+<script>if("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});</script></body></html>
