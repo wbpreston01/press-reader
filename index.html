@@ -563,7 +563,8 @@ async function listen(id, chIdx){
   if (!L || L.id !== id){ L = {id, meta: b, kind: man ? 'studio' : 'voice', man}; curSeg = -1; artURL = null; }
   touch(id); closeAbk(); openAp();
   $('#apnote').textContent = 'Loading…';
-  try { await getData(id); } catch(e){ $('#apnote').textContent = 'Couldn\'t load this book. Check your connection.'; return; }
+  if (man) getData(id).then(() => apSync()).catch(() => {});
+  else { try { await getData(id); } catch(e){ $('#apnote').textContent = 'Couldn\'t load this book. Check your connection.'; return; } }
   if (L.kind === 'studio'){
     stopReading();
     const g = chIdx != null ? man.cl[chIdx].g : (lp[id] ? lp[id].g : 0);
@@ -709,7 +710,7 @@ if (synth) { fillVoices(); synth.onvoiceschanged = fillVoices; }
 window.claude?.use?.('tts').then(t => { if (t) { tts = t; fillVoices(); } }).catch(() => {});
 (OFFLINE ? loadScript('catalog.js', '__catalog') : fetch(LIB + 'catalog.json').then(r => r.json())).then(d => {
   cat = d; setMode(mode); route();
-  if (!OFFLINE) fetch('https://archive.org/download/press-reader-audio-wbpreston/index.json').then(r => r.ok ? r.json() : {}).then(a => { AUD = a || {}; countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
+  if (!OFFLINE) fetch('audio.json').then(r => r.ok ? r.json() : {}).then(a => { AUD = a || {}; countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
 }).catch(() => { $('#shelves').innerHTML = '<p class="empty">The catalog didn\'t load. Reload the page to try again.</p>'; });
 }
 </script>
