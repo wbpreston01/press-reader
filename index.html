@@ -395,7 +395,7 @@ let curBlock = 0, wake = null;
 let tts = null, speaking = false, paused = false, runId = 0, ttsVoices = ['buttery','airy','glassy','rounded'];
 const synth = window.speechSynthesis || null;
 const useT = () => !!(tts && ttsVoices.includes(prefs.voice));
-const KV = {heart: ['af_heart','Heart'], bella: ['af_bella','Bella'], michael: ['am_michael','Michael'], george: ['bm_george','George']};
+const KV = {heart: ['af_heart','Heart'], bella: ['af_bella','Bella'], michael: ['am_michael','Michael'], fenrir: ['am_fenrir','Fenrir'], puck: ['am_puck','Puck'], george: ['bm_george','George (British)'], fable: ['bm_fable','Fable (British)']};
 const useK = () => !!KV[prefs.voice];
 let kms = 0, ksec = 0, kn = 0, kslow = false; let kw = null, kseq = 0, kpend = new Map(), kq = new Map(), kstop = null, kready = false, kdev = '';
 const kaud = new Audio(); kaud.preload = 'auto';
