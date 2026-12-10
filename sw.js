@@ -1,5 +1,5 @@
 // Press Reader offline cache: app and catalog refresh in the background, books and audio are kept once opened.
-// It also marks the app cross-origin isolated so the natural voice can use every phone core. (v3)
+// It also marks the app cross-origin isolated so the natural voice can use every phone core. (v4)
 const C = 'press-reader-v2';
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(['./', './kworker.js', './manifest.webmanifest', './icon-180.png', './icon-512.png']).catch(() => {}))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

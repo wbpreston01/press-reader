@@ -6,8 +6,7 @@ const prog = p => { if (p && p.status === 'progress' && /onnx/.test(p.file || ''
 async function load(){
   if (tts) return tts;
   if (!loading) loading = (async () => {
-    let gpu = false;
-    try { if (self.navigator && navigator.gpu) gpu = !!(await navigator.gpu.requestAdapter()); } catch(e){}
+    let gpu = false; // the CPU (q8) path is smaller and steadier on phones; the graphics path crashed on a Pixel
     if (gpu){
       try { tts = await KokoroTTS.from_pretrained(ID, {dtype: 'fp32', device: 'webgpu', progress_callback: prog}); dev = 'webgpu'; }
       catch(e){ tts = null; }

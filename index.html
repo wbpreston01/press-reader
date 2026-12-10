@@ -418,15 +418,16 @@ function kpieces(t){ const out = []; const ss = t.match(/[^.!?;:]+(?:[.!?;:]+["'
 function kgen(text){ const key = prefs.voice + '|' + text; if (kq.has(key)) return kq.get(key).p;
   const id = ++kseq; const p = new Promise((res, rej) => { kpend.set(id, {res, rej}); kworker().postMessage({id, text, voice: KV[prefs.voice][0]}); });
   const ent = {id, p, ok: false}; p.then(() => { ent.ok = true; }, () => { if (kq.get(key) === ent) kq.delete(key); });
-  kq.set(key, ent); while (kq.size > 300) kq.delete(kq.keys().next().value); return p; }
+  kq.set(key, ent); while (kq.size > 40) kq.delete(kq.keys().next().value); return p; }
 function kahead(bl, i, skip){ const ids = []; kup = []; let n = 0; for (let j = i; j < bl.length && n < KAHEAD; j++){ let t = bl[j].textContent; if (j === i && skip) t = t.slice(skip); for (const part of chunks(t)) for (const pc of kpieces(speakable(part))){ if (n++ >= KAHEAD) break; kgen(pc); ids.push(kq.get(prefs.voice + '|' + pc).id); kup.push(prefs.voice + '|' + pc); } } return ids; }
+function knextch(){ try { if (!book || ci >= book.c.length - 1) return; const d = document.createElement('div'); d.innerHTML = book.c[ci + 1].x; const bl = [d.querySelector('h1,h2,h3,h4')].filter(Boolean).concat([...d.querySelectorAll('p,li,blockquote,dd,pre,td')].filter(e => e.textContent.trim().length > 1 && !e.querySelector('p,li'))); let n = 0; for (const e of bl){ for (const part of chunks(e.textContent)) for (const pc of kpieces(speakable(part))){ if (n++ >= 6) return; kgen(pc); } } } catch(e){} }
 function kcancel(keep){ if (kw) kw.postMessage({type: 'cancel', keep: keep || []}); }
 async function kplay(text, my){
   if (!kready) $('#pstat').textContent = 'Getting the ' + KV[prefs.voice][1] + ' voice ready…';
   const key = prefs.voice + '|' + text; const ent0 = kq.get(key);
   if (kn >= 2 && !(ent0 && ent0.ok)){
     $('#pstat').textContent = 'Building the voice ahead so it reads smoothly…'; kmsg('Building the voice ahead so it reads smoothly…');
-    const k0 = kup.indexOf(key), ahead = (k0 >= 0 ? kup.slice(k0, k0 + 6) : [key]).map(k => kq.get(k)).filter(Boolean);
+    const k0 = kup.indexOf(key), ahead = (k0 >= 0 ? kup.slice(k0, k0 + 4) : [key]).map(k => kq.get(k)).filter(Boolean);
     const t0 = Date.now(); while (my === runId && Date.now() - t0 < 60000 && !ahead.every(x => x.ok)) await new Promise(r => setTimeout(r, 250));
     kmsg('');
   }
@@ -434,7 +435,7 @@ async function kplay(text, my){
   const url = URL.createObjectURL(blob);
   try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true;
     await new Promise((res, rej) => { kstop = () => rej({error: 'interrupted'}); kaud.onended = res; kaud.onerror = res; kaud.play().catch(err => { if (err && err.name === 'NotAllowedError') rej(err); }); });
-  } finally { kstop = null; URL.revokeObjectURL(url); }
+  } finally { kstop = null; URL.revokeObjectURL(url); kq.delete(key); }
   if (book && L && L.kind === 'voice') $('#pstat').textContent = 'Reading ' + book.c[ci].h;
 }
 function kstopAll(){ try { kaud.pause(); } catch(e){} if (kstop) kstop(); kcancel(); }
@@ -463,7 +464,7 @@ function speakable(t){
 }
 async function speakOne(text, my){
   text = speakable(text); if (!text) return;
-  if (useK()){ const ps = kpieces(text); let nx = false; for (let k = 0; k < ps.length; k++){ if (my !== runId) return; ps.slice(k+1, k+4).forEach(x => kgen(x)); if (!nx && k + 3 >= ps.length){ nx = true; const bl = blocks(); if (curBlock + 1 < bl.length) kahead(bl, curBlock + 1); } await kplay(ps[k], my); } return; }
+  if (useK()){ const ps = kpieces(text); let nx = false; for (let k = 0; k < ps.length; k++){ if (my !== runId) return; ps.slice(k+1, k+4).forEach(x => kgen(x)); if (!nx && k + 3 >= ps.length){ nx = true; const bl = blocks(); if (curBlock + 1 < bl.length) kahead(bl, curBlock + 1); else knextch(); } await kplay(ps[k], my); } return; }
   if (useT()){ await tts.speak(text, {rate: prefs.rate, voice: prefs.voice}); return; }
   if (!synth) throw new Error('none');
   await new Promise((res, rej) => { const u = new SpeechSynthesisUtterance(text); u.rate = prefs.rate; const v = synth.getVoices().find(v => v.name === prefs.voice); if (v) u.voice = v; u.onend = res; u.onerror = e => (e.error === 'interrupted' || e.error === 'canceled') ? rej(e) : res(); synth.speak(u); });
@@ -492,8 +493,9 @@ async function startReading(fromIdx, fromChar){
   }
   if (my === runId && sleepEOC && L && L.kind === 'voice'){ sleepEOC = false; $('#apsleep').value = '0'; stopReading(); return; }
   if (my === runId && ci < book.c.length - 1){ showChapter(ci + 1); await new Promise(r => setTimeout(r, 400)); if (my === runId) startReading(0); }
-  else if (my === runId) stopReading();
+  else if (my === runId){ const nx = nextBook(book.id); if (nx){ if (L){ stopListen(); listen(nx, 0); } else { await openBook(nx, 0, 0, false); startReading(0); } } else stopReading(); }
 }
+function nextBook(id){ const ids = []; document.querySelectorAll('#lib [data-open]').forEach(e => { if (!ids.includes(e.dataset.open)) ids.push(e.dataset.open); }); const k = ids.indexOf(id); return k >= 0 && k < ids.length - 1 ? ids[k + 1] : null; }
 function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
 $('#listen').onclick = () => speaking ? stopReading() : startReading();
 /* ---------- car mode ---------- */
@@ -641,7 +643,7 @@ au.addEventListener('timeupdate', () => { if (!L || L.kind !== 'studio') return;
   if (sleepEOC && lastCh >= 0 && k !== lastCh){ sleepEOC = false; $('#apsleep').value = '0'; au.pause(); }
   lastCh = k; if (Date.now() - lastSave > 4000){ lastSave = Date.now(); saveL(); syncSoon(); } apSync(); });
 au.addEventListener('play', () => apSync()); au.addEventListener('pause', () => { saveL(); syncNow(); apSync(); });
-au.addEventListener('ended', () => { if (!L || L.kind !== 'studio') return; if (curSeg < L.man.segs.length - 1) seekG(L.man.base[curSeg + 1], true); else { lp[L.id] = {g: 0, at: Date.now(), done: true}; store.set('lpos', lp); apSync(); } });
+au.addEventListener('ended', () => { if (!L || L.kind !== 'studio') return; if (curSeg < L.man.segs.length - 1) seekG(L.man.base[curSeg + 1], true); else { lp[L.id] = {g: 0, at: Date.now(), done: true}; store.set('lpos', lp); apSync(); const nx = nextBook(L.id); if (nx) setTimeout(() => listen(nx, 0), 800); } });
 au.addEventListener('error', () => { if (L && L.kind === 'studio') $('#apnote').textContent = 'The audio didn\'t load. Check your connection and press play again.'; });
 
 /* voice ticks from startReading */
