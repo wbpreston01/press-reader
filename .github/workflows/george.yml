@@ -7,6 +7,7 @@ on:
     paths: ['george/**', '.github/workflows/george.yml']
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: george
   cancel-in-progress: false
@@ -61,3 +62,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: python3 george/assemble.py
+  next:
+    needs: [plan, assemble]
+    if: always() && needs.plan.outputs.any == 'yes'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run george.yml --repo ${{ github.repository }} --ref main
