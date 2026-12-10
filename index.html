@@ -427,7 +427,7 @@ async function kplay(text, my){
   const key = prefs.voice + '|' + text; const ent0 = kq.get(key);
   if (kn >= 2 && !(ent0 && ent0.ok)){
     $('#pstat').textContent = 'Building the voice ahead so it reads smoothly…'; kmsg('Building the voice ahead so it reads smoothly…');
-    const k0 = kup.indexOf(key), ahead = (k0 >= 0 ? kup.slice(k0, k0 + 4) : [key]).map(k => kq.get(k)).filter(Boolean);
+    const k0 = kup.indexOf(key), ahead = (k0 >= 0 ? kup.slice(k0, k0 + 1) : [key]).map(k => kq.get(k)).filter(Boolean);
     const t0 = Date.now(); while (my === runId && Date.now() - t0 < 60000 && !ahead.every(x => x.ok)) await new Promise(r => setTimeout(r, 250));
     kmsg('');
   }
@@ -493,11 +493,12 @@ async function startReading(fromIdx, fromChar){
   }
   if (my === runId && sleepEOC && L && L.kind === 'voice'){ sleepEOC = false; $('#apsleep').value = '0'; stopReading(); return; }
   if (my === runId && ci < book.c.length - 1){ showChapter(ci + 1); await new Promise(r => setTimeout(r, 400)); if (my === runId) startReading(0); }
-  else if (my === runId){ const nx = nextBook(book.id); if (nx){ if (L){ stopListen(); listen(nx, 0); } else { await openBook(nx, 0, 0, false); startReading(0); } } else stopReading(); }
+  else if (my === runId){ const nx = nextBook(book.id); if (nx){ if (L){ stopListen(); listen(nx, 0); } else { if (AUD[nx]) listen(nx, 0); else { await openBook(nx, 0, 0, false); startReading(0); } } } else stopReading(); }
 }
 function nextBook(id){ const ids = []; document.querySelectorAll('#lib [data-open]').forEach(e => { if (!ids.includes(e.dataset.open)) ids.push(e.dataset.open); }); const k = ids.indexOf(id); return k >= 0 && k < ids.length - 1 ? ids[k + 1] : null; }
 function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
-$('#listen').onclick = () => speaking ? stopReading() : startReading();
+function recK(id, c){ const m = AUD[id] && prep(AUD[id]); if (!m) return -1; let k = 0; m.cl.forEach((x, j) => { if (x.i <= c) k = j; }); return k; }
+$('#listen').onclick = () => { if (speaking) return stopReading(); const k = book ? recK(book.id, ci) : -1; if (k >= 0) listen(book.id, k); else startReading(); };
 /* ---------- car mode ---------- */
 function carState(){ $('#cplay').textContent = speaking && !paused ? '❚❚' : '▶'; }
 async function wakeOn(){ try { if (navigator.wakeLock && !wake){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); $('#cwake').textContent = 'Screen stays on while car mode is open.'; } } catch(e){ $('#cwake').textContent = 'Set Auto-Lock to Never while driving so the reading keeps going.'; } }
