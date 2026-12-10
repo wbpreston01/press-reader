@@ -12,6 +12,9 @@ pa = assets(PARTS_TAG); parts = {}
 for n in pa:
     p = parse_part(n)
     if p: parts.setdefault(p[0], []).append((p[1], p[2], n))
+sh = lambda c: subprocess.run(c, shell=True)
+# the job checks out the commit that started the run; move to the newest main so george.json is current
+sh('git fetch -q origin main && git checkout -q -B main origin/main')
 gj_path = 'george.json'; gj = json.load(open(gj_path)) if os.path.exists(gj_path) else {}
 cat = catalog(); changed = False
 for bid, lst in parts.items():
@@ -43,6 +46,27 @@ for bid, lst in parts.items():
                'ch': [{'i': ci, 's': 0, 't': round(st, 2)} for ci, st in chs]}
     changed = True; shutil.rmtree(W, ignore_errors=True); os.remove(out)
     print('BOOKDONE', bid, round(pos / 3600, 2), 'h', flush=True)
+# heal: any finished book missing from the index gets its entry rebuilt from the published .m4b
+for bid in sorted(done):
+    if bid in gj or bid not in cat: continue
+    try:
+        its = items(load_book(bid), cat[bid]); cis = [ci for ci, part, _ in its if part == 0]
+        out = f'{bid}.m4b'
+        subprocess.run(['gh', 'release', 'download', AUDIO_TAG, '--repo', REPO, '-p', out, '--clobber'], check=True)
+        pr = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_chapters', '-show_format', '-of', 'json', out], capture_output=True, text=True).stdout)
+        pos = float(pr['format']['duration']); starts = [float(c['start_time']) for c in pr.get('chapters', [])]
+        if len(starts) != len(cis): print('heal skip', bid, len(starts), len(cis)); os.remove(out); continue
+        gj[bid] = {'dur': round(pos, 1), 'name': nice_name(cat[bid])[0], 'segs': [{'u': f'https://github.com/{REPO}/releases/download/{AUDIO_TAG}/{out}', 'd': round(pos, 2)}],
+                   'ch': [{'i': ci, 's': 0, 't': round(st, 2)} for ci, st in zip(cis, starts)]}
+        changed = True; os.remove(out); print('HEALED', bid, flush=True)
+    except Exception as ex: print('heal fail', bid, ex)
 if changed:
-    json.dump(gj, open(gj_path, 'w'), separators=(',', ':'))
-    subprocess.run('git config user.name "Press Reader bot" && git config user.email "actions@users.noreply.github.com" && git add george.json && git commit -m "George audiobooks: update index" && (git push || (git pull --rebase && git push))', shell=True, check=True)
+    mine = dict(gj)
+    sh('git config user.name "Press Reader bot" && git config user.email "actions@users.noreply.github.com"')
+    for attempt in range(5):
+        sh('git fetch -q origin main && git reset -q --hard origin/main')
+        cur = json.load(open(gj_path)) if os.path.exists(gj_path) else {}
+        cur.update(mine); json.dump(cur, open(gj_path, 'w'), separators=(',', ':'))
+        sh('git add george.json && git commit -q -m "George audiobooks: update index"')
+        if sh('git push -q origin HEAD:main').returncode == 0: print('index pushed', len(cur)); break
+    else: sys.exit('could not push george.json')
