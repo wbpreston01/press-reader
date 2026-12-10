@@ -552,7 +552,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape'){ if (!$('#toc').hidden || !$('#set').hidden){ sheet('toc',false); sheet('set',false); } else home(); }
 });
 /* ---------- Listen: audiobooks ---------- */
-let AUD0 = {}, GAUD = {}; const audPick = () => useK() ? (prefs.voice === 'george' ? GAUD : {}) : AUD0; let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
+let AUD0 = {}, GAUD = {}; const audPick = () => Object.assign({}, AUD0, GAUD); /* a finished recording always plays (George first, then the classic narrator); the on-phone voice is only for books with no recording */ let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
 const au = $('#au');
 const fmt = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
 const hm = s => { const h = Math.floor(s/3600), m = Math.round(s%3600/60); return h ? `${h} h ${m} m` : `${Math.max(1,m)} min`; };
