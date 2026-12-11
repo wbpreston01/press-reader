@@ -60,6 +60,9 @@ h1{font:600 clamp(36px,4.8vw,52px)/1.05 Newsreader,Georgia,serif;letter-spacing:
 .ch table{border-collapse:collapse;display:block;overflow-x:auto;font-size:.85em}.ch td,.ch th{border:1px solid var(--line);padding:4px 6px}
 .ch pre{white-space:pre-wrap;font-size:.85em}
 .ch .speaking{background:var(--hl);border-radius:4px;box-shadow:0 0 0 4px var(--hl)}
+.ch .rw{display:inline-block;transform-origin:50% 70%;transition:transform .22s ease-out,color .22s ease-out,text-shadow .22s ease-out}
+.ch .rw.on{transform:scale(1.22);color:var(--acc);text-shadow:.35px 0 currentColor,-.35px 0 currentColor,0 0 .5px currentColor;position:relative;z-index:1}
+@media (prefers-reduced-motion:reduce){.ch .rw{transition:none}}
 .note{background:var(--chip);border-radius:8px;padding:10px 14px;font-size:14px;color:var(--mute);margin:0 0 20px}
 .note a{color:inherit}
 .nav{display:flex;justify-content:space-between;gap:10px;margin-top:30px;border-top:1px solid var(--line);padding-top:16px}
@@ -514,7 +517,7 @@ async function startReading(fromIdx, fromChar){
   else if (my === runId){ const nx = nextBook(book.id); if (nx){ if (L){ stopListen(); listen(nx, 0); } else { if (AUD[nx]) listen(nx, 0); else { await openBook(nx, 0, 0, false); startReading(0); } } } else stopReading(); }
 }
 function nextBook(id){ const ids = []; document.querySelectorAll('#lib [data-open]').forEach(e => { if (!ids.includes(e.dataset.open)) ids.push(e.dataset.open); }); const k = ids.indexOf(id); return k >= 0 && k < ids.length - 1 ? ids[k + 1] : null; }
-function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
+function stopReading(){ rwClear(); rwV = null; runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
 function recK(id, c){ const m = AUD[id] && prep(AUD[id]); if (!m) return -1; let k = 0; m.cl.forEach((x, j) => { if (x.i <= c) k = j; }); return k; }
 $('#listen').onclick = async () => { if (speaking) return stopReading(); if (book && !AUD[book.id]) await audWait(); const k = book ? recK(book.id, ci) : -1; if (k >= 0) listen(book.id, k); else startReading(); };
 /* ---------- car mode: the line being read, each word growing as it is spoken ---------- */
@@ -581,6 +584,46 @@ function karJump(d){ const sc = studioCues(); if (!sc) return skip(d); const t =
   let to = d < 0 ? (t - sc.st[p] > 3 ? p : p - 1) : p + 1;
   if (to < 0) return chapterStep(-1); if (to >= sc.st.length) return chapterStep(1);
   seekG(sc.g + sc.st[to] + 0.05, !au.paused); }
+/* read along on the page: the word being read swells and turns bold, then shrinks back as the voice moves on */
+const rwN = w => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function rwTexts(el){ const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), out = []; let n; while ((n = tw.nextNode())) out.push(n); return out; }
+function rwWords(el){ const out = []; for (const n of rwTexts(el)) for (const w of n.nodeValue.split(/\s+/)) if (w) out.push(w); return out; }
+let RW = null;
+function rwClear(){ if (RW && RW.el){ if (RW.el.isConnected && RW.html != null) RW.el.innerHTML = RW.html; if (RW.own) RW.el.classList.remove('speaking'); } RW = null; }
+function rwWrap(el, own){ if (RW && RW.el === el) return RW; rwClear(); const html = el.innerHTML, sp = [];
+  for (const n of rwTexts(el)){ const fr = document.createDocumentFragment(); for (const part of n.nodeValue.split(/(\s+)/)){ if (!part) continue; if (/^\s+$/.test(part)) fr.appendChild(document.createTextNode(part)); else { const e = document.createElement('span'); e.className = 'rw'; e.textContent = part; sp.push(e); fr.appendChild(e); } } n.parentNode.replaceChild(fr, n); }
+  return RW = {el, html, sp, on: -1, own}; }
+function rwMark(el, k, own){ const r = rwWrap(el, own); if (r.on === k) return; if (r.sp[r.on]) r.sp[r.on].classList.remove('on'); r.on = k; if (r.sp[k]) r.sp[k].classList.add('on'); }
+/* line the spoken words up with the words on the page: mostly one for one, stepping over what is only on one side */
+function rwAlign(spoken, dom){ const map = new Array(spoken.length); let j = 0, last = 0;
+  for (let i = 0; i < spoken.length; i++){ const w = spoken[i]; let f = -1;
+    if (w){ for (let k = j; k < Math.min(dom.length, j + 14); k++) if (dom[k] === w){ f = k; break; }
+      if (f < 0 && i + 2 < spoken.length && spoken[i + 1] && spoken[i + 2]) for (let k = j + 14; k < Math.min(dom.length - 2, j + 700); k++) if (dom[k] === w && dom[k + 1] === spoken[i + 1] && dom[k + 2] === spoken[i + 2]){ f = k; break; } }
+    if (f >= 0){ last = f; j = f + 1; } map[i] = last; }
+  return map; }
+function karIdx(){ if (!KAR) return -1; let f = 0; try { f = KAR.frac ? KAR.frac() : -1; } catch(e){ f = -1; } if (f < 0) return -1;
+  const x = Math.min(0.9999, Math.max(0, f)) * KAR.total; let i = 0; for (let j = 0; j < KAR.words.length; j++) if (KAR.words[j].a <= x) i = j; else break; return i; }
+let rwV = null;
+function rwTick(){
+  if (!$('#car').hidden || !book || $('#reader').hidden){ return; }
+  if (speaking && L && L.kind === 'voice' || speaking && !L){ /* the phone voice: the block is already marked */
+    const el = $('#art').querySelector('.speaking'); if (!el || !KAR) return; const i = karIdx(); if (i < 0) return;
+    if (!rwV || rwV.el !== el){ rwV = {el, dom: rwWords(el).map(rwN), kar: null, base: 0, used: 0}; }
+    if (rwV.kar !== KAR){ rwV.base = rwV.used; rwV.kar = KAR; rwV.map = rwAlign(KAR.words.map(o => rwN(o.w)), rwV.dom.slice(rwV.base)); rwV.used = rwV.base + (rwV.map.length ? rwV.map[rwV.map.length - 1] + 1 : 0); }
+    rwMark(el, rwV.base + rwV.map[Math.min(i, rwV.map.length - 1)], false); return; }
+  if (L && L.kind === 'studio' && book.id === L.id){ let sc = null; try { sc = studioCues(); } catch(e){} if (!sc) return;
+    if (L.man.cl[sc.k].i !== ci){ if (RW && RW.own) rwClear(); return; }
+    if (!sc.rw || sc.rw.art !== $('#art').firstChild){ const bl = blocks(), dom = [], at = []; bl.forEach((e, b) => rwWords(e).forEach((w, k) => { dom.push(rwN(w)); at.push([b, k]); }));
+      const spoken = [], start = []; sc.ps.forEach(t => { start.push(spoken.length); const ws = t.split(' ').filter(Boolean); let a = 0; const ac = ws.map(w => { const v = a; a += karWeight(w); return v; }); ws.forEach(w => spoken.push(rwN(w))); start.tot = start.tot || []; start.tot.push([ac, Math.max(1, a)]); });
+      sc.rw = {art: $('#art').firstChild, bl, at, start, map: rwAlign(spoken, dom)}; }
+    const t = curG() - sc.g; let p = 0; for (let j = 0; j < sc.st.length; j++) if (sc.st[j] <= t) p = j; else break;
+    const [ac, tot] = sc.rw.start.tot[p], x = Math.min(0.9999, Math.max(0, (t - sc.st[p]) / Math.max(0.5, sc.sp[p]))) * tot; let wi = 0; for (let j = 0; j < ac.length; j++) if (ac[j] <= x) wi = j; else break;
+    const d = sc.rw.at[sc.rw.map[sc.rw.start[p] + wi]]; if (!d) return; const el = sc.rw.bl[d[0]]; if (!el || !el.isConnected){ sc.rw = null; return; }
+    if (!RW || RW.el !== el){ rwMark(el, d[1], true); el.classList.add('speaking'); if (!au.paused) el.scrollIntoView({block: 'center', behavior: 'smooth'}); } else rwMark(el, d[1], true);
+    return; }
+  if (RW) rwClear(); rwV = null;
+}
+setInterval(() => { try { rwTick(); } catch(e){} }, 110);
 function karStart(){ clearInterval(karT); karLast = performance.now(); karT = setInterval(() => { const now = performance.now(); if (speaking && !paused) karEl += (now - karLast) / 1000; karLast = now;
   if ($('#car').hidden) return; if (carStudio()){ try { karStudio(); } catch(e){} carState(); } karDraw(); }, 90); if (KAR){ KAR.rows = null; karDraw(); } }
 function karStop(){ clearInterval(karT); karT = null; }
