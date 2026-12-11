@@ -266,7 +266,11 @@ const loaded = {}; window.__PR = (k, v) => { loaded[k] = v; };
 function loadScript(src, key){ return new Promise((res, rej) => { if (loaded[key]) return res(loaded[key]); const el = document.createElement('script'); el.src = src; el.onload = () => loaded[key] ? res(loaded[key]) : rej(new Error('empty')); el.onerror = rej; document.head.appendChild(el); }); }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = {get(k,d){try{const v=localStorage.getItem('pr:'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('pr:'+k,JSON.stringify(v))}catch(e){}}};
-const GROUPS = [['1 Freshman','Freshman year'],['2 Sophomore','Sophomore year'],['3 Junior','Junior year'],['4 Senior','Senior year'],['4 Senior/Science Papers','Senior laboratory: science papers'],['5 Also in the Picture/Ptolemy','Ptolemy'],['5 Also in the Picture','Also in the photo'],['6 World History Companions','World history companions (Education Empire)'],['7 More Shakespeare','The rest of Shakespeare\'s plays']];
+const GROUPS = [['1 Freshman','Freshman year'],['2 Sophomore','Sophomore year'],['3 Junior','Junior year'],['4 Senior','Senior year'],['4 Senior/Science Papers','Senior laboratory: science papers'],['5 Also in the Picture/Ptolemy','Ptolemy'],['5 Also in the Picture','Also in the photo'],['6 World History Companions','World history companions (Education Empire)'],['7 More Shakespeare','The rest of Shakespeare\'s plays'],['8 Sacred/1 Bible','The Holy Bible'],['8 Sacred/2 Torah and Quran','Torah, Talmud and Quran'],['8 Sacred/3 Buddhism','Buddhist scriptures'],['8 Sacred/4 India','Vedas, Upanishads and Indian epics'],['8 Sacred/5 China','Chinese philosophy, Taoism and Zen'],['8 Sacred/6 Americas','Native American: Maya, Aztec, Inca and North America'],['8 Sacred/7 Norse','Norse Eddas and sagas']];
+// sacred texts added to the library: they live beside the app (lib/), and a few older titles move onto the new shelves
+const REGROUP = {'buddha-dhammapada':'8 Sacred/3 Buddhism','various-the-upanishads':'8 Sacred/4 India','anonymous-bhagavad-gita-arnold':'8 Sacred/4 India','confucius-analects-legge':'8 Sacred/5 China','laozi-tao-te-ching-legge':'8 Sacred/5 China','rodwell-trans-the-koran':'8 Sacred/2 Torah and Quran'};
+const REPLACED = {'the-bible-king-james-version':'bible-kjv-complete'}; // older copy that read verse numbers aloud
+function mergeCat(a, b){ const ids = new Set(b.map(x => x.id)); const keep = a.filter(x => !ids.has(x.id) && !(REPLACED[x.id] && ids.has(REPLACED[x.id]) && !pos[x.id] && !lp[x.id])); keep.forEach(x => { if (REGROUP[x.id]) x.g = REGROUP[x.id]; }); b.forEach(x => x.loc = 1); return keep.concat(b); }
 const CLOTH = ['#7a1f2b','#1f3566','#24503a','#8a5a12','#3d2a5c','#5a2a17','#2b4f5e','#6b1d45','#3f4a1c','#1d2b3a','#8b3a1e','#244a6b'];
 let cat = [], filter = '', book = null, ci = 0, prefs = Object.assign({fs:19, mw:680, t:'', rate:1, voice:''}, store.get('prefs', {})); if (prefs.kmig !== 2){ prefs.voice = 'george'; prefs.kmig = 2; store.set('prefs', prefs); }
 let pos = store.get('pos', {});
@@ -277,6 +281,7 @@ function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.im
 function wrapWords(t, max){const w=t.split(/\s+/),L=[];let c='';for(const x of w){if((c+' '+x).trim().length>max&&c){L.push(c);c=x}else c=(c+' '+x).trim()}if(c)L.push(c);return L}
 function emblem(g, h, ink){
   const o = 0.9;
+  if (g.startsWith('8 Sacred')){let d='';for(let i=0;i<9;i++){const t=Math.PI+i*Math.PI/8;d+=`M${60+Math.cos(t)*15} ${132+Math.sin(t)*15}L${60+Math.cos(t)*24} ${132+Math.sin(t)*24}`;}return `<path d="${d}" stroke="${ink}" stroke-width="1.4" fill="none" opacity="${o}"/><path d="M40 146c8-5 14-5 20-1c6-4 12-4 20 1v-10c-8-5-14-5-20-1c-6-4-12-4-20 1zM60 135v10" fill="none" stroke="${ink}" stroke-width="1.6" opacity="${o}"/>`;}
   if (g==='1 Freshman'){let d='';for(let i=0;i<6;i++){const x=12+i*16;d+=`M${x} 146v-10h12v6h-6v-3`;}return `<path d="${d}" fill="none" stroke="${ink}" stroke-width="2" opacity="${o}"/>`}
   if (g==='2 Sophomore') return `<path d="M34 150v-22a26 26 0 0 1 52 0v22" fill="none" stroke="${ink}" stroke-width="2" opacity="${o}"/><path d="M44 150v-20a16 16 0 0 1 32 0v20" fill="none" stroke="${ink}" stroke-width="1.2" opacity="${o}"/>`;
   if (g==='3 Junior'){let s='';for(let i=0;i<8;i++){const a=i*Math.PI/4,r=i%2?10:20;s+=`${60+Math.sin(a)*r},${128-Math.cos(a)*r} ${60+Math.sin(a+Math.PI/8)*4},${128-Math.cos(a+Math.PI/8)*4} `}return `<circle cx="60" cy="128" r="22" fill="none" stroke="${ink}" stroke-width="1" opacity="${o}"/><polygon points="${s}" fill="${ink}" opacity="${o}"/>`}
@@ -312,7 +317,7 @@ function renderCont(){
   $('#cont').innerHTML = items.map(([id]) => { const b = cat.find(x => x.id === id);
     return `<button data-open="${esc(id)}">${coverSVG(b)}<span><small>Continue · ${esc(b.a)}</small><b>${esc(b.t)}</b><span class="bar"><i style="width:${pct(id)}%"></i></span></span></button>`; }).join('');
 }
-const SURNAME = {'Booker T. Washington':'Washington','George Eliot':'Eliot, George','T. S. Eliot':'Eliot, T. S.','Harriet Jacobs':'Jacobs','William James':'James','Sojourner Truth':'Truth','de Broglie & Brillouin':'Broglie','Rodwell, trans.':'Koran (Rodwell)','The Bible':'Bible','Marcus Aurelius':'Marcus Aurelius','Marco Polo':'Marco Polo'};
+const SURNAME = {'Booker T. Washington':'Washington','George Eliot':'Eliot, George','T. S. Eliot':'Eliot, T. S.','Harriet Jacobs':'Jacobs','William James':'James','Sojourner Truth':'Truth','de Broglie & Brillouin':'Broglie','Rodwell, trans.':'Koran (Rodwell)','The Bible':'Bible','Marcus Aurelius':'Marcus Aurelius','Marco Polo':'Marco Polo','The Torah':'Torah','The Quran':'Quran','The Talmud':'Talmud','The Vedas':'Vedas','The Puranas':'Puranas','Charles Eastman (Ohiyesa)':'Eastman','Okakura Kakuzo':'Okakura','Kaiten Nukariya':'Nukariya','Arthur Waley':'Waley','Snorri Sturluson':'Snorri','Saxo Grammaticus':'Saxo'};
 const akey = a => (SURNAME[a] || a).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 let arrange = store.get('arrange', 'author');
 function tile(b){ return mode === 'listen'
@@ -353,7 +358,7 @@ async function getData(id, onPct){
   const meta = cat.find(b => b.id === id); let data;
   if (OFFLINE) data = await loadScript('books/' + id + '.js', id);
   else {
-    const r = await fetch(LIB + id + '.json.gz'); if (!r.ok) throw new Error(r.status);
+    const r = await fetch((meta.loc ? 'lib/' : LIB) + id + '.json.gz'); if (!r.ok) throw new Error(r.status);
     const total = meta.kb*1024/3.2, rd = r.body.getReader(), parts = []; let got = 0;
     for(;;){ const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; onPct && onPct(Math.min(99,Math.round(100*got/total))); }
     data = JSON.parse(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).text());
@@ -405,7 +410,7 @@ const synth = window.speechSynthesis || null;
 const useT = () => !!(tts && ttsVoices.includes(prefs.voice));
 const KV = {heart: ['af_heart','Heart'], bella: ['af_bella','Bella'], michael: ['am_michael','Michael'], fenrir: ['am_fenrir','Fenrir'], puck: ['am_puck','Puck'], george: ['bm_george','George (British)'], fable: ['bm_fable','Fable (British)']};
 const useK = () => !!KV[prefs.voice];
-let kms = 0, ksec = 0, kn = 0, kslow = false, kup = [], KAHEAD = 16; let kw = null, kseq = 0, kpend = new Map(), kq = new Map(), kstop = null, kready = false, kdev = '';
+let kms = 0, ksec = 0, kn = 0, kslow = false, kup = [], KAHEAD = 30; let kw = null, kseq = 0, kpend = new Map(), kq = new Map(), kstop = null, kready = false, kdev = '';
 const kaud = new Audio(); kaud.preload = 'auto';
 function kworker(){
   if (kw) return kw;
@@ -426,17 +431,22 @@ function kpieces(t){ const out = []; const ss = t.match(/[^.!?;:]+(?:[.!?;:]+["'
 function kgen(text){ const key = prefs.voice + '|' + text; if (kq.has(key)) return kq.get(key).p;
   const id = ++kseq; const p = new Promise((res, rej) => { kpend.set(id, {res, rej}); kworker().postMessage({id, text, voice: KV[prefs.voice][0]}); });
   const ent = {id, p, ok: false}; p.then(() => { ent.ok = true; }, () => { if (kq.get(key) === ent) kq.delete(key); });
-  kq.set(key, ent); while (kq.size > 40) kq.delete(kq.keys().next().value); return p; }
+  kq.set(key, ent); while (kq.size > 64) kq.delete(kq.keys().next().value); return p; }
 function kahead(bl, i, skip){ const ids = []; kup = []; let n = 0; for (let j = i; j < bl.length && n < KAHEAD; j++){ let t = bl[j].textContent; if (j === i && skip) t = t.slice(skip); for (const part of chunks(t)) for (const pc of kpieces(speakable(part))){ if (n++ >= KAHEAD) break; kgen(pc); ids.push(kq.get(prefs.voice + '|' + pc).id); kup.push(prefs.voice + '|' + pc); } } return ids; }
-function knextch(){ try { if (!book || ci >= book.c.length - 1) return; const d = document.createElement('div'); d.innerHTML = book.c[ci + 1].x; const bl = [d.querySelector('h1,h2,h3,h4')].filter(Boolean).concat([...d.querySelectorAll('p,li,blockquote,dd,pre,td')].filter(e => e.textContent.trim().length > 1 && !e.querySelector('p,li'))); let n = 0; for (const e of bl){ for (const part of chunks(e.textContent)) for (const pc of kpieces(speakable(part))){ if (n++ >= 6) return; kgen(pc); } } } catch(e){} }
+function knextch(){ try { if (!book || ci >= book.c.length - 1) return; const d = document.createElement('div'); d.innerHTML = book.c[ci + 1].x; const bl = [d.querySelector('h1,h2,h3,h4')].filter(Boolean).concat([...d.querySelectorAll('p,li,blockquote,dd,pre,td')].filter(e => e.textContent.trim().length > 1 && !e.querySelector('p,li'))); let n = 0; for (const e of bl){ for (const part of chunks(e.textContent)) for (const pc of kpieces(speakable(part))){ if (n++ >= 16) return; kgen(pc); } } } catch(e){} }
 function kcancel(keep){ if (kw) kw.postMessage({type: 'cancel', keep: keep || []}); }
 async function kplay(text, my){
   if (!kready) $('#pstat').textContent = 'Getting the ' + KV[prefs.voice][1] + ' voice ready…';
   const key = prefs.voice + '|' + text; const ent0 = kq.get(key);
   if (kn >= 2 && !(ent0 && ent0.ok)){
-    $('#pstat').textContent = 'Building the voice ahead so it reads smoothly…'; kmsg('Building the voice ahead so it reads smoothly…');
-    const k0 = kup.indexOf(key), ahead = (k0 >= 0 ? kup.slice(k0, k0 + 1) : [key]).map(k => kq.get(k)).filter(Boolean);
-    const t0 = Date.now(); while (my === runId && Date.now() - t0 < 60000 && !ahead.every(x => x.ok)) await new Promise(r => setTimeout(r, 250));
+    /* the voice fell behind. On a phone that builds it slower than it is spoken, starting again after one sentence means stopping at every paragraph;
+       so build several minutes first and then read that whole stretch without a stop */
+    const slow = kms > 0 && ksec / (kms / 1000) < 1.1, k0 = kup.indexOf(key);
+    const ahead = (k0 >= 0 ? kup.slice(k0, k0 + (slow ? 12 : 1)) : [key]).map(k => kq.get(k)).filter(Boolean);
+    const t0 = Date.now(), lim = slow ? 600000 : 60000;
+    while (my === runId && Date.now() - t0 < lim && !ahead.every(x => x.ok)){
+      const t = slow ? `Building the next few minutes of the voice so it reads without stopping… ${ahead.filter(x => x.ok).length} of ${ahead.length}` : 'Building the voice ahead so it reads smoothly…';
+      $('#pstat').textContent = t; kmsg(t); await new Promise(r => setTimeout(r, 400)); }
     kmsg('');
   }
   const blob = await kgen(text); if (my !== runId) return;
@@ -555,7 +565,7 @@ function studioCues(){
   const m = L.man, k = curCh(curG()), c = m.cl[k], d = dcache[L.id]; if (!d || !d.c[c.i]) return null;
   if (SC && SC.id === L.id && SC.k === k && SC.man === m) return SC;
   let ps = gParas(d.c[c.i].x); const george = /george/.test(m.segs[0].u);
-  if (george && k === 0) ps.unshift(`${L.meta.t.replace(/[()]/g, '')}, by ${L.meta.a}. A Press Reader audio edition, read by George.`);
+  if (george && k === 0) ps.unshift(`${L.meta.say || L.meta.t.replace(/[()]/g, '') + ', by ' + L.meta.a}. A Press Reader audio edition, read by George.`);
   if (!ps.length) return null;
   /* seconds George takes for a paragraph, measured on a finished recording: a short pause after each paragraph, and short lines are read a little slower per letter than long ones */
   const secs = n => 0.85 + n * (0.056 + 0.009 * Math.exp(-n / 150));
@@ -653,7 +663,7 @@ function setMode(m){ mode = m; store.set('mode', m); document.body.classList.tog
 function countText(){ if (!cat.length) return; const words = cat.reduce((s,b) => s + b.w, 0), n = Object.keys(AUD).length;
   $('#count').textContent = mode === 'listen'
     ? `Every title is ready to play. ${n} ${n===1?'has':'have'} studio narration you can play with the screen locked or through CarPlay; the rest are read live by voice, and more studio editions are added as they finish.`
-    : `${cat.length} books and papers from the St. John's College program, about ${Math.round(words/1e6)} million words. Pick a cover to start reading, or switch to Listen for audiobooks.`; }
+    : `${cat.length} books and papers from the St. John's College program and the world's sacred texts, about ${Math.round(words/1e6)} million words. Pick a cover to start reading, or switch to Listen for audiobooks.`; }
 function renderHero(){
   const h = $('#hero'); const ids = Object.entries(lh).sort((a,b) => b[1]-a[1]).map(x => x[0]).filter(id => cat.find(b => b.id === id));
   if (mode !== 'listen' || !ids.length){ h.hidden = true; return; }
@@ -853,7 +863,7 @@ addEventListener('hashchange', route);
 applyPrefs();
 if (synth) { fillVoices(); synth.onvoiceschanged = fillVoices; }
 window.claude?.use?.('tts').then(t => { if (t) { tts = t; fillVoices(); } }).catch(() => {});
-(OFFLINE ? loadScript('catalog.js', '__catalog') : fetch(LIB + 'catalog.json').then(r => r.json())).then(d => {
+(OFFLINE ? loadScript('catalog.js', '__catalog') : Promise.all([fetch(LIB + 'catalog.json').then(r => r.json()), fetch('lib/catalog.json').then(r => r.ok ? r.json() : []).catch(() => [])]).then(([a, b]) => mergeCat(a, b))).then(d => {
   cat = d; setMode(mode); route();
   if (!OFFLINE) loadAud();
 }).catch(() => { $('#shelves').innerHTML = '<p class="empty">The catalog didn\'t load. Reload the page to try again.</p>'; });
