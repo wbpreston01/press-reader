@@ -80,13 +80,20 @@ h1{font:600 clamp(36px,4.8vw,52px)/1.05 Newsreader,Georgia,serif;letter-spacing:
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 select{font:16px "Inter Tight",sans-serif;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
 input[type=range]{width:100%;accent-color:var(--acc)}
-#car{position:fixed;inset:0;z-index:30;background:#111;color:#f3ede2;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));gap:14px}
+#car{position:fixed;inset:0;z-index:60;background:#111;color:#f3ede2;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));gap:14px}
 #car[hidden]{display:none}
 #car .ib{background:#222;color:#f3ede2;border-color:#333}
 .cartop{display:flex;gap:12px;align-items:center}.cartop span{font:600 16px/1.3 Newsreader,serif;color:#b9b0a2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .carmid{flex:1;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
 .carch{font:600 15px "Inter Tight",sans-serif;color:#e0707c;margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em}
-.cartext{font:400 clamp(22px,4.5vw,34px)/1.4 Newsreader,serif;margin:0;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden}
+.cartext{font:500 clamp(30px,min(10vw,11vh),76px)/1.2 Newsreader,serif;margin:0;text-align:center;overflow:hidden}
+.cartext .row{display:block;white-space:nowrap;height:1.6em;line-height:1.6em}
+.cartext .row.dim{font-size:.42em;height:2.2em;line-height:2.2em;color:#7f786c}
+.cartext .w{display:inline-block;font-size:.5em;margin:0 .16em;color:#9c9486;transition:font-size .18s ease-out,color .18s ease-out}
+.cartext .row.dim .w{font-size:1em;color:inherit;margin:0 .16em}
+.cartext .w.n2{font-size:.64em;color:#cfc6b8}.cartext .w.n1{font-size:.8em;color:#ece4d6}.cartext .w.on{font-size:1.15em;color:#fff;font-weight:600}
+@media (max-height:520px){.cartext .row.dim:first-child{display:none}.carch{margin-bottom:2px}}
+@media (prefers-reduced-motion:reduce){.cartext .w{transition:none}}
 .carctl{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:12px}
 .cbtn{border:0;border-radius:18px;background:#262421;color:#f3ede2;font:600 40px/1 "Inter Tight",sans-serif;min-height:110px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
 .cbtn small{font-size:14px;font-weight:500;color:#b9b0a2}
@@ -233,6 +240,7 @@ body.listening #lib .key{margin-bottom:90px}
     <label>Speed <select id="apspeed"><option>0.8</option><option>0.9</option><option selected>1</option><option>1.1</option><option>1.2</option><option>1.3</option><option>1.5</option><option>1.75</option><option>2</option></select></label>
     <label>Sleep <select id="apsleep"><option value="0">Off</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 hour</option><option value="eoc">End of chapter</option></select></label>
     <button class="ib" id="apchb">Chapters</button>
+    <button class="ib" id="apcar">Car mode</button>
   </div>
   <p class="apnote" id="apnote"></p>
 </div>
@@ -433,7 +441,7 @@ async function kplay(text, my){
   }
   const blob = await kgen(text); if (my !== runId) return;
   const url = URL.createObjectURL(blob);
-  try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true;
+  try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true; karSet(text, () => kaud.duration > 0 ? kaud.currentTime / kaud.duration : 0);
     await new Promise((res, rej) => { kstop = () => rej({error: 'interrupted'}); kaud.onended = res; kaud.onerror = res; kaud.play().catch(err => { if (err && err.name === 'NotAllowedError') rej(err); }); });
   } finally { kstop = null; URL.revokeObjectURL(url); kq.delete(key); }
   if (book && L && L.kind === 'voice') $('#pstat').textContent = 'Reading ' + book.c[ci].h;
@@ -465,9 +473,9 @@ function speakable(t){
 async function speakOne(text, my){
   text = speakable(text); if (!text) return;
   if (useK()){ const ps = kpieces(text); let nx = false; for (let k = 0; k < ps.length; k++){ if (my !== runId) return; ps.slice(k+1, k+4).forEach(x => kgen(x)); if (!nx && k + 3 >= ps.length){ nx = true; const bl = blocks(); if (curBlock + 1 < bl.length) kahead(bl, curBlock + 1); else knextch(); } await kplay(ps[k], my); } return; }
-  if (useT()){ await tts.speak(text, {rate: prefs.rate, voice: prefs.voice}); return; }
+  if (useT()){ karSet(text, karClock(text)); await tts.speak(text, {rate: prefs.rate, voice: prefs.voice}); return; }
   if (!synth) throw new Error('none');
-  await new Promise((res, rej) => { const u = new SpeechSynthesisUtterance(text); u.rate = prefs.rate; const v = synth.getVoices().find(v => v.name === prefs.voice); if (v) u.voice = v; u.onend = res; u.onerror = e => (e.error === 'interrupted' || e.error === 'canceled') ? rej(e) : res(); synth.speak(u); });
+  await new Promise((res, rej) => { const u = new SpeechSynthesisUtterance(text); u.rate = prefs.rate; const ck = karClock(text); let bd = -1; u.onboundary = e => { if (e.charIndex >= 0) bd = e.charIndex; }; karSet(text, () => bd >= 0 ? bd / Math.max(1, text.length) : ck()); const v = synth.getVoices().find(v => v.name === prefs.voice); if (v) u.voice = v; u.onend = res; u.onerror = e => (e.error === 'interrupted' || e.error === 'canceled') ? rej(e) : res(); synth.speak(u); });
 }
 async function startReading(fromIdx, fromChar){
   if (!tts && !synth){ $('#pstat').textContent = 'Read-aloud is not available in this browser'; $('#player').hidden = false; return; }
@@ -480,7 +488,7 @@ async function startReading(fromIdx, fromChar){
     bl.forEach(e => e.classList.remove('speaking')); bl[i].classList.add('speaking'); bl[i].scrollIntoView({block:'center', behavior:'smooth'});
     $('#pstat').textContent = `Reading ${book.c[ci].h}`;
     curBlock = i; pos[book.id] = Object.assign({}, pos[book.id] || {}, {c: ci, b: i, at: Date.now()}); store.set('pos', pos); syncSoon();
-    $('#carch').textContent = book.c[ci].h; $('#cartext').textContent = bl[i].textContent.replace(/\s+/g,' ').trim().slice(0, 600);
+    $('#carch').textContent = book.c[ci].h;
     voiceTick(i, bl.length, bl[i].textContent);
     if (useK()) kcancel(kahead(bl, i));
     let txt = bl[i].textContent;
@@ -499,18 +507,86 @@ function nextBook(id){ const ids = []; document.querySelectorAll('#lib [data-ope
 function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
 function recK(id, c){ const m = AUD[id] && prep(AUD[id]); if (!m) return -1; let k = 0; m.cl.forEach((x, j) => { if (x.i <= c) k = j; }); return k; }
 $('#listen').onclick = () => { if (speaking) return stopReading(); const k = book ? recK(book.id, ci) : -1; if (k >= 0) listen(book.id, k); else startReading(); };
+/* ---------- car mode: the line being read, each word growing as it is spoken ---------- */
+let KAR = null, karT = null, karEl = 0, karLast = 0;
+const karWeight = w => w.length + 1 + (/[.!?]["'”’)\]]*$/.test(w) ? 7 : /[,;:—]$/.test(w) ? 3 : 0);
+/* a clock for voices that do not report their place: about 15 characters a second at normal speed, stopped while paused */
+function karClock(text){ karEl = 0; return () => Math.min(1, karEl * 15 * (prefs.rate || 1) / Math.max(1, text.length)); }
+function karSet(text, frac){
+  const ws = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean); let a = 0;
+  const words = ws.map(w => { const o = {w, a}; a += karWeight(w); return o; });
+  KAR = {words, total: Math.max(1, a), frac, rows: null, cur: -2, row: -2};
+  if (!$('#car').hidden) karDraw();
+}
+function karRows(){
+  const el = $('#cartext'), fs = parseFloat(getComputedStyle(el).fontSize) || 40, W = (el.clientWidth || innerWidth - 32) * 0.95, sm = fs * 0.5;
+  /* width of a line: every word small, plus the room the growing word and its neighbours need at their largest */
+  const need = ids => { const ls = ids.map(i => KAR.words[i].w.length), mx = Math.max(...ls), av = ls.reduce((x, y) => x + y, 0) / ls.length;
+    return ls.reduce((x, n) => x + n * sm * 0.5 + sm * 0.34, 0) + sm * (0.65 * mx + (ls.length > 1 ? 0.88 * av : 0)); };
+  const rows = []; let cur = [];
+  KAR.words.forEach((o, i) => { if (cur.length && need(cur.concat(i)) > W){ rows.push(cur); cur = []; } cur.push(i); });
+  if (cur.length) rows.push(cur); KAR.rows = rows; KAR.rw = el.clientWidth || innerWidth - 32;
+}
+function karDraw(){
+  if (!KAR || $('#car').hidden) return; const el = $('#cartext');
+  if (!KAR.rows || KAR.rw !== (el.clientWidth || innerWidth - 32)){ karRows(); KAR.row = -2; KAR.cur = -2; }
+  let f = 0; try { f = KAR.frac ? KAR.frac() : -1; } catch(e){ f = -1; }
+  let i = -1; if (f >= 0){ const x = Math.min(0.9999, Math.max(0, f)) * KAR.total; i = 0; for (let j = 0; j < KAR.words.length; j++) if (KAR.words[j].a <= x) i = j; else break; }
+  const r = Math.max(0, KAR.rows.findIndex(row => row.includes(Math.max(0, i))));
+  if (r !== KAR.row){ KAR.row = r; KAR.cur = -2;
+    const line = (row, dim) => row ? `<span class="row${dim ? ' dim' : ''}">${row.map(k => `<span class="w" data-k="${k}">${esc(KAR.words[k].w)} </span>`).join('')}</span>` : '<span class="row dim">&nbsp;</span>';
+    el.innerHTML = line(KAR.rows[r - 1], true) + line(KAR.rows[r], false) + line(KAR.rows[r + 1], true); }
+  if (i !== KAR.cur){ KAR.cur = i; el.querySelectorAll('.row:not(.dim) .w').forEach(sp => { const d = i < 0 ? 9 : Math.abs(+sp.dataset.k - i); sp.className = 'w' + (d === 0 ? ' on' : d === 1 ? ' n1' : d === 2 ? ' n2' : ''); }); }
+}
+/* studio recordings carry chapter times only, so the paragraph and word are worked out from the text: each paragraph gets its share of the chapter's running time */
+let SC = null;
+const gRf = (t, s) => { const k = t.lastIndexOf(s, 900 - s.length); return k >= 300 ? k : -1; };
+function gSpeak(t){ t = t.replace(/\[\d+\]|\[[a-z]\]/g, ' ').replace(/[_*†‡§¶|^~]/g, ' ');
+  t = t.replace(/\b(Chapter|Book|Part|Act|Scene|Canto|Section|Letter|Volume|Article|Lecture|Essay)\s+([IVXLCDM]+)\b\.?/gi, (m, k, r) => k + ' ' + roman(r) + '.');
+  t = t.replace(/\b[A-Z][A-Z'’\-]{3,}\b/g, w => /^[IVXLCDM]+$/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase());
+  return t.replace(/\s+/g, ' ').trim(); }
+function gParas(x){ const ta = document.createElement('textarea'), out = [];
+  x = x.replace(/<table\b[\s\S]*?<\/table>/gi, ' (A table is omitted in the audio edition.) ').replace(/<\/?pre\b[^>]*>/gi, '</p>');
+  for (const p of x.split(/<\/(?:p|h\d|li|blockquote|dd|div)>|<br\s*\/?>/i)){ ta.innerHTML = p.replace(/<[^>]+>/g, ' '); let t = gSpeak(ta.value); if (t.length <= 1) continue;
+    while (t.length > 900){ let k = Math.max(gRf(t, '. '), gRf(t, '? '), gRf(t, '! '), gRf(t, '; ')); if (k < 0) k = gRf(t, ' '); if (k < 0) k = 899; out.push(t.slice(0, k + 1)); t = t.slice(k + 1).trim(); }
+    if (t) out.push(t); }
+  return out.filter(t => /[\p{L}\p{N}_]/u.test(t)); }
+function studioCues(){
+  const m = L.man, k = curCh(curG()), c = m.cl[k], d = dcache[L.id]; if (!d || !d.c[c.i]) return null;
+  if (SC && SC.id === L.id && SC.k === k && SC.man === m) return SC;
+  let ps = gParas(d.c[c.i].x); const george = /george/.test(m.segs[0].u);
+  if (george && k === 0) ps.unshift(`${L.meta.t.replace(/[()]/g, '')}, by ${L.meta.a}. A Press Reader audio edition, read by George.`);
+  if (!ps.length) return null;
+  const PAUSE = 15; /* the gap between paragraphs, counted in characters of speech */
+  let a = 0; const st = ps.map(t => { const s = a; a += t.length + PAUSE; return s; }), len = c.e - c.g;
+  return SC = {id: L.id, k, man: m, ps, g: c.g, len, st: st.map(s => s / a * len), sp: ps.map(t => t.length / a * len), p: -1, h: heading(c.i)};
+}
+function karStudio(){
+  const sc = studioCues(); if (!sc){ if (!dcache[L.id]) getData(L.id).catch(() => {}); return; }
+  const t = curG() - sc.g; let p = 0; for (let j = 0; j < sc.st.length; j++) if (sc.st[j] <= t) p = j; else break;
+  if (p !== sc.p || !KAR || KAR.sc !== sc){ sc.p = p; $('#carch').textContent = sc.h; karSet(sc.ps[p], () => { const s = SC; if (!s || !L || L.kind !== 'studio') return -1; return (curG() - s.g - s.st[s.p]) / Math.max(0.5, s.sp[s.p]); }); KAR.sc = sc; }
+}
+function karJump(d){ const sc = studioCues(); if (!sc) return skip(d); const t = curG() - sc.g; let p = Math.max(0, sc.p);
+  let to = d < 0 ? (t - sc.st[p] > 3 ? p : p - 1) : p + 1;
+  if (to < 0) return chapterStep(-1); if (to >= sc.st.length) return chapterStep(1);
+  seekG(sc.g + sc.st[to] + 0.05, !au.paused); }
+function karStart(){ clearInterval(karT); karLast = performance.now(); karT = setInterval(() => { const now = performance.now(); if (speaking && !paused) karEl += (now - karLast) / 1000; karLast = now;
+  if ($('#car').hidden) return; if (carStudio()){ try { karStudio(); } catch(e){} carState(); } karDraw(); }, 90); if (KAR){ KAR.rows = null; karDraw(); } }
+function karStop(){ clearInterval(karT); karT = null; }
+addEventListener('resize', () => { if (KAR) KAR.rows = null; });
 /* ---------- car mode ---------- */
-function carState(){ $('#cplay').textContent = speaking && !paused ? '❚❚' : '▶'; }
+function carState(){ $('#cplay').textContent = (carStudio() ? !au.paused : (speaking && !paused)) ? '❚❚' : '▶'; }
 async function wakeOn(){ try { if (navigator.wakeLock && !wake){ wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); $('#cwake').textContent = 'Screen stays on while car mode is open.'; } } catch(e){ $('#cwake').textContent = 'Set Auto-Lock to Never while driving so the reading keeps going.'; } }
 function wakeOff(){ try { wake && wake.release(); } catch(e){} wake = null; }
-function openCar(){ if (!book) return; $('#car').hidden = false; $('#carbook').textContent = book.meta.t + ' · ' + book.meta.a; $('#carch').textContent = book.c[ci].h; $('#cspeed').value = String(prefs.rate); carState(); wakeOn(); }
-function closeCar(){ $('#car').hidden = true; wakeOff(); }
+const carStudio = () => !!(L && L.kind === 'studio');
+function openCar(){ const st = carStudio(); if (!st && !book) return; const m = st ? L.meta : book.meta; $('#car').hidden = false; $('#carbook').textContent = m.t + ' · ' + m.a; if (!st) $('#carch').textContent = book.c[ci].h; $('#cspeed').value = String(st ? (au.playbackRate || 1) : prefs.rate); if ($('#cspeed').selectedIndex < 0) $('#cspeed').value = '1'; carState(); wakeOn(); karStart(); }
+function closeCar(){ $('#car').hidden = true; wakeOff(); karStop(); }
 $('#carb').onclick = openCar; $('#carx').onclick = closeCar;
-$('#cplay').onclick = () => { if (!speaking) startReading(); else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} carState(); } };
+$('#cplay').onclick = () => { if (carStudio()){ toggle(); setTimeout(carState, 80); return; } if (!speaking) startReading(); else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} carState(); } };
 function jump(d){ const n = blocks().length; const to = Math.max(0, Math.min(n - 1, curBlock + d)); stopReading(); startReading(to); }
-$('#cprev').onclick = () => jump(-1); $('#cnext').onclick = () => jump(1);
-$('#cchap').onclick = () => { if (ci < book.c.length - 1){ stopReading(); showChapter(ci + 1); setTimeout(() => startReading(0), 300); } };
-$('#cspeed').onchange = e => { prefs.rate = +e.target.value; store.set('prefs', prefs); $('#rate').value = prefs.rate; if (speaking){ const b = curBlock; stopReading(); startReading(b); } };
+$('#cprev').onclick = () => carStudio() ? karJump(-1) : jump(-1); $('#cnext').onclick = () => carStudio() ? karJump(1) : jump(1);
+$('#cchap').onclick = () => { if (carStudio()) return chapterStep(1); if (ci < book.c.length - 1){ stopReading(); showChapter(ci + 1); setTimeout(() => startReading(0), 300); } };
+$('#cspeed').onchange = e => { if (carStudio()){ au.playbackRate = +e.target.value; $('#apspeed').value = e.target.value; return; } prefs.rate = +e.target.value; store.set('prefs', prefs); $('#rate').value = prefs.rate; if (speaking){ const b = curBlock; stopReading(); startReading(b); } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#car').hidden) wakeOn(); });
 $('#pstop').onclick = stopReading;
 $('#ppause').onclick = () => { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚';
@@ -723,6 +799,7 @@ $('#apchb').onclick = async () => { if (!L) return; const d = dcache[L.id];
     : (book ? book.c.map((c,k) => `<li><button data-apc="${k}" aria-current="${k===ci}">${esc(c.h)}</button></li>`) : []);
   $('#apchl').innerHTML = rows.join(''); $('#apch').hidden = false; $('#apchl [aria-current=true]')?.scrollIntoView({block:'center'}); };
 $('#apchx').onclick = () => { $('#apch').hidden = true; };
+$('#apcar').onclick = openCar;
 $('#apchl').onclick = e => { const x = e.target.closest('[data-apc]'); if (!x || !L) return; $('#apch').hidden = true; const k = +x.dataset.apc;
   if (L.kind === 'studio') seekG(L.man.cl[k].g, true); else { stopReading(); showChapter(k); setTimeout(() => startReading(0), 200); } };
 $('#mRead').onclick = () => setMode('read'); $('#mListen').onclick = () => setMode('listen');
