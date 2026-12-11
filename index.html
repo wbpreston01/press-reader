@@ -516,7 +516,7 @@ async function startReading(fromIdx, fromChar){
 function nextBook(id){ const ids = []; document.querySelectorAll('#lib [data-open]').forEach(e => { if (!ids.includes(e.dataset.open)) ids.push(e.dataset.open); }); const k = ids.indexOf(id); return k >= 0 && k < ids.length - 1 ? ids[k + 1] : null; }
 function stopReading(){ runId++; setTimeout(apSync, 0); speaking = false; paused = false; try{ tts && tts.stop(); }catch(e){} try{ synth && synth.cancel(); }catch(e){} kstopAll(); document.querySelectorAll('.speaking').forEach(e => e.classList.remove('speaking')); $('#player').hidden = true; $('#listen').classList.remove('on'); $('#listen').textContent = '▶ Listen'; $('#ppause').textContent = '❚❚'; carState(); }
 function recK(id, c){ const m = AUD[id] && prep(AUD[id]); if (!m) return -1; let k = 0; m.cl.forEach((x, j) => { if (x.i <= c) k = j; }); return k; }
-$('#listen').onclick = () => { if (speaking) return stopReading(); const k = book ? recK(book.id, ci) : -1; if (k >= 0) listen(book.id, k); else startReading(); };
+$('#listen').onclick = async () => { if (speaking) return stopReading(); if (book && !AUD[book.id]) await audWait(); const k = book ? recK(book.id, ci) : -1; if (k >= 0) listen(book.id, k); else startReading(); };
 /* ---------- car mode: the line being read, each word growing as it is spoken ---------- */
 let KAR = null, karT = null, karEl = 0, karLast = 0;
 const karWeight = w => w.length + 1 + (/[.!?]["'”’)\]]*$/.test(w) ? 7 : /[,;:—]$/.test(w) ? 3 : 0);
@@ -593,7 +593,7 @@ const carStudio = () => !!(L && L.kind === 'studio');
 function openCar(){ const st = carStudio(); if (!st && !book) return; const m = st ? L.meta : book.meta; $('#car').hidden = false; $('#carbook').textContent = m.t + ' · ' + m.a; if (!st) $('#carch').textContent = book.c[ci].h; $('#cspeed').value = String(st ? (au.playbackRate || 1) : prefs.rate); if ($('#cspeed').selectedIndex < 0) $('#cspeed').value = '1'; carState(); wakeOn(); karStart(); }
 function closeCar(){ $('#car').hidden = true; wakeOff(); karStop(); }
 $('#carb').onclick = openCar; $('#carx').onclick = closeCar;
-$('#cplay').onclick = () => { if (carStudio()){ toggle(); setTimeout(carState, 80); return; } if (!speaking) startReading(); else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} carState(); } };
+$('#cplay').onclick = () => { if (carStudio()){ toggle(); setTimeout(carState, 80); return; } if (!speaking && book && recK(book.id, ci) >= 0){ listen(book.id, recK(book.id, ci)).then(() => { closeAp(); carState(); }); return; } if (!speaking) startReading(); else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} carState(); } };
 function jump(d){ const n = blocks().length; const to = Math.max(0, Math.min(n - 1, curBlock + d)); stopReading(); startReading(to); }
 $('#cprev').onclick = () => carStudio() ? karJump(-1) : jump(-1); $('#cnext').onclick = () => carStudio() ? karJump(1) : jump(1);
 $('#cchap').onclick = () => { if (carStudio()) return chapterStep(1); if (ci < book.c.length - 1){ stopReading(); showChapter(ci + 1); setTimeout(() => startReading(0), 300); } };
@@ -698,8 +698,10 @@ function closeAbk(){ $('#abk').hidden = true; document.body.style.overflow = '';
 /* start listening */
 async function listen(id, chIdx){
   const b = cat.find(x => x.id === id); if (!b) return;
+  if (!AUD[id]){ $('#apnote').textContent = 'Loading…'; await audWait(); } /* never fall back to the phone voice just because the list of recordings is still loading */
   const man = AUD[id] && prep(AUD[id]);
   if (L && L.id !== id) stopListen();
+  if (L && L.id === id && L.kind === 'voice' && man){ stopReading(); L = null; }
   if (!L || L.id !== id){ L = {id, meta: b, kind: man ? 'studio' : 'voice', man}; curSeg = -1; artURL = null; }
   touch(id); closeAbk(); openAp();
   $('#apnote').textContent = 'Loading…';
@@ -851,9 +853,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden){ save
 
 
 let audAt = 0;
-async function loadAud(){ audAt = Date.now(); const get = f => fetch(f + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
+let audP = null; const audWait = () => audP ? Promise.race([audP, new Promise(r => setTimeout(r, 8000))]) : Promise.resolve();
+function loadAud(){ return audP = loadAud0(); }
+async function loadAud0(){ audAt = Date.now(); const get = f => fetch(f + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
   const [a, g] = await Promise.all([get('audio.json'), get('george.json')]); if (!a && !g) return; if (a) AUD0 = a; if (g) GAUD = g;
-  AUD = audPick(); countText(); renderChips(); renderShelves(); renderHero(); }
+  AUD = audPick(); countText(); renderChips(); renderShelves(); renderHero();
+  /* a book that began on the phone voice because this list had not arrived yet moves to its recording */
+  if (L && L.kind === 'voice' && AUD[L.id]){ const id = L.id, was = speaking, c = (book && book.id === id) ? ci : (pos[id] ? pos[id].c : 0); stopReading(); L = null; if (was) listen(id, recK(id, c)); } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !OFFLINE && cat.length && Date.now() - audAt > 600000) loadAud(); });
 function route(){
   const m = location.hash.match(/^#read-([a-z0-9-]+)-(\d+)$/);
