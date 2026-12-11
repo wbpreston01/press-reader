@@ -454,7 +454,7 @@ async function kplay(text, my){
   }
   const blob = await kgen(text); if (my !== runId) return;
   const url = URL.createObjectURL(blob);
-  try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true; karSet(text, () => kaud.duration > 0 ? kaud.currentTime / kaud.duration : 0);
+  try { kaud.src = url; kaud.playbackRate = prefs.rate; kaud.preservesPitch = true; { const est = 0.4 + text.length * 0.062; karSet(text, () => { const d = kaud.duration; return Math.min(1, (kaud.currentTime || 0) / (isFinite(d) && d > 0 ? d : est)); }); }
     await new Promise((res, rej) => { kstop = () => rej({error: 'interrupted'}); kaud.onended = res; kaud.onerror = res; kaud.play().catch(err => { if (err && err.name === 'NotAllowedError') rej(err); }); });
   } finally { kstop = null; URL.revokeObjectURL(url); kq.delete(key); }
   if (book && L && L.kind === 'voice') $('#pstat').textContent = 'Reading ' + book.c[ci].h;
