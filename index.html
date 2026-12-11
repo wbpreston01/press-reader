@@ -557,9 +557,10 @@ function studioCues(){
   let ps = gParas(d.c[c.i].x); const george = /george/.test(m.segs[0].u);
   if (george && k === 0) ps.unshift(`${L.meta.t.replace(/[()]/g, '')}, by ${L.meta.a}. A Press Reader audio edition, read by George.`);
   if (!ps.length) return null;
-  const PAUSE = 15; /* the gap between paragraphs, counted in characters of speech */
-  let a = 0; const st = ps.map(t => { const s = a; a += t.length + PAUSE; return s; }), len = c.e - c.g;
-  return SC = {id: L.id, k, man: m, ps, g: c.g, len, st: st.map(s => s / a * len), sp: ps.map(t => t.length / a * len), p: -1, h: heading(c.i)};
+  /* seconds George takes for a paragraph, measured on a finished recording: a short pause after each paragraph, and short lines are read a little slower per letter than long ones */
+  const secs = n => 0.85 + n * (0.056 + 0.009 * Math.exp(-n / 150));
+  let a = 0; const st = ps.map(t => { const s = a; a += secs(t.length); return s; }), len = c.e - c.g;
+  return SC = {id: L.id, k, man: m, ps, g: c.g, len, st: st.map(s => s / a * len), sp: ps.map(t => (secs(t.length) - 0.6) / a * len), p: -1, h: heading(c.i)};
 }
 function karStudio(){
   const sc = studioCues(); if (!sc){ if (!dcache[L.id]) getData(L.id).catch(() => {}); return; }
