@@ -552,7 +552,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape'){ if (!$('#toc').hidden || !$('#set').hidden){ sheet('toc',false); sheet('set',false); } else home(); }
 });
 /* ---------- Listen: audiobooks ---------- */
-let AUD0 = {}, GAUD = {}; const audPick = () => Object.assign({}, AUD0, GAUD); /* a finished recording always plays (George first, then the classic narrator); the on-phone voice is only for books with no recording */ let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
+let auPend = null; /* where a recording that is still loading will start, so a place saved in that moment is not saved as 0:00 */ let AUD0 = {}, GAUD = {}; const audPick = () => Object.assign({}, AUD0, GAUD); /* a finished recording always plays (George first, then the classic narrator); the on-phone voice is only for books with no recording */ let mode = store.get('mode', 'read'), AUD = {}, lp = store.get('lpos', {}), lh = store.get('lhist', {}), L = null, curSeg = -1, sleepT = null, sleepEOC = false, artURL = null;
 const au = $('#au');
 const fmt = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
 const hm = s => { const h = Math.floor(s/3600), m = Math.round(s%3600/60); return h ? `${h} h ${m} m` : `${Math.max(1,m)} min`; };
@@ -561,9 +561,11 @@ function tagHTML(b){ return AUD[b.id] ? `<span class="tag st">Studio · ${hm(AUD
 function prep(man){ if (man.cl) return man; const base = [0]; man.segs.forEach((s,k) => base[k+1] = base[k] + s.d); const seen = new Set(), cl = [];
   for (const c of man.ch){ if (seen.has(c.i)) continue; seen.add(c.i); cl.push({i: c.i, g: base[c.s] + c.t}); }
   cl.forEach((c,k) => c.e = k+1 < cl.length ? cl[k+1].g : man.dur); man.base = base; man.cl = cl; return man; }
-function lprog(id){ const b = cat.find(x => x.id === id); if (!b) return 0; if (AUD[id] && lp[id]) return Math.round(100 * lp[id].g / AUD[id].dur); if (!AUD[id] && lh[id] && pos[id]) return pct(id); return 0; }
+function lprog(id){ const b = cat.find(x => x.id === id); if (!b) return 0; if (AUD[id] && lp[id]) return Math.round(100 * lp[id].g / (lp[id].d || AUD[id].dur)); if (!AUD[id] && lh[id] && pos[id]) return pct(id); return 0; }
+function lpRec(g){ const m = L.man, c = m.cl[curCh(g)], len = c.e - c.g; return {g, at: Date.now(), d: m.dur, c: c.i, f: len > 0 ? Math.max(0, Math.min(1, (g - c.g) / len)) : 0}; }
+function lpG(id, man){ const p = lp[id]; if (!p || p.done) return 0; /* the book was re-recorded since this place was saved: find the same spot by chapter */ if (p.d && p.c != null && Math.abs(p.d - man.dur) > 2){ const c = man.cl.find(x => x.i === p.c); return c ? c.g + (c.e - c.g) * (p.f || 0) : Math.min(man.dur - 1, p.g * man.dur / p.d); } return p.g; }
 function touch(id){ lh[id] = Date.now(); store.set('lhist', lh); syncSoon(); }
-function curG(){ return L && L.man && curSeg >= 0 ? L.man.base[curSeg] + (au.currentTime || 0) : (L && lp[L.id] ? lp[L.id].g : 0); }
+function curG(){ return L && L.man && curSeg >= 0 ? L.man.base[curSeg] + (auPend != null ? auPend : (au.currentTime || 0)) : (L && lp[L.id] ? lp[L.id].g : 0); }
 function curCh(g){ const cl = L.man.cl; let k = 0; for (let j = 0; j < cl.length; j++) if (g >= cl[j].g - 0.3) k = j; return k; }
 function heading(i){ const d = dcache[L && L.id]; return d && d.c[i] ? d.c[i].h : `Chapter ${i + 1}`; }
 
@@ -618,7 +620,7 @@ async function listen(id, chIdx){
   else { try { await getData(id); } catch(e){ $('#apnote').textContent = 'Couldn\'t load this book. Check your connection.'; return; } }
   if (L.kind === 'studio'){
     stopReading();
-    const g = chIdx != null ? man.cl[chIdx].g : (lp[id] ? lp[id].g : 0);
+    const g = chIdx != null ? man.cl[chIdx].g : lpG(id, man); auRetry = 0;
     seekG(g, true);
   } else {
     await openBook(id, chIdx ?? (pos[id] ? pos[id].c : 0), 0, true);
@@ -626,33 +628,42 @@ async function listen(id, chIdx){
   }
   media(); apSync();
 }
-function stopListen(){ if (!L) return; if (L.kind === 'studio'){ saveL(); au.pause(); au.removeAttribute('src'); au.load(); } else stopReading(); L = null; curSeg = -1; $('#mini').hidden = true; }
+function stopListen(){ if (!L) return; if (L.kind === 'studio'){ saveL(); auPend = null; auWant = false; au.pause(); au.removeAttribute('src'); au.load(); } else stopReading(); L = null; curSeg = -1; $('#mini').hidden = true; }
+let auWant = false, auRetry = 0, auBust = 0;
 function seekG(g, play){
-  const m = L.man; g = Math.max(0, Math.min(m.dur - 0.5, g)); let k = m.segs.length - 1;
+  auWant = !!play; const m = L.man; g = Math.max(0, Math.min(m.dur - 0.5, g)); let k = m.segs.length - 1;
   for (let j = 0; j < m.segs.length; j++) if (g < m.base[j+1]){ k = j; break; }
   const off = g - m.base[k], rate = +$('#apspeed').value || 1;
-  if (k !== curSeg){ curSeg = k; au.src = m.segs[k].u;
-    const on = () => { au.removeEventListener('loadedmetadata', on); try { au.currentTime = off; } catch(e){} au.playbackRate = rate; if (play) au.play().catch(() => apSync()); };
+  if (k !== curSeg){ curSeg = k; au.src = m.segs[k].u + (auBust ? (m.segs[k].u.includes('?') ? '&' : '?') + 'r=' + auBust : '');
+    auPend = off; const on = () => { au.removeEventListener('loadedmetadata', on); try { au.currentTime = off; } catch(e){} auPend = null; au.playbackRate = rate; if (play) au.play().catch(() => apSync()); };
     au.addEventListener('loadedmetadata', on); au.load(); }
-  else { au.currentTime = off; au.playbackRate = rate; if (play) au.play().catch(() => apSync()); }
-  lp[L.id] = {g, at: Date.now()}; store.set('lpos', lp);
+  else { auPend = null; au.currentTime = off; au.playbackRate = rate; if (play) au.play().catch(() => apSync()); }
+  lp[L.id] = lpRec(g); store.set('lpos', lp);
 }
+/* the recording's download link can drop or run out mid-book: ask for a fresh one and carry on from the saved place */
+function reloadAu(){ if (!L || L.kind !== 'studio') return; const want = auWant; curSeg = -1; auBust = Date.now(); seekG(lpG(L.id, L.man), want); }
+let wdPos = -1, wdT = 0;
+setInterval(() => { if (!L || L.kind !== 'studio' || au.paused || !auWant){ wdPos = -1; return; } const t = au.currentTime;
+  if (t !== wdPos || au.readyState >= 3){ wdPos = t; wdT = Date.now(); return; }
+  if (Date.now() - wdT > 20000 && navigator.onLine !== false && auRetry < 4){ auRetry++; wdT = Date.now(); $('#apnote').textContent = 'Reconnecting…'; reloadAu(); } }, 5000);
 let lastSave = 0;
-function saveL(){ if (L && L.kind === 'studio' && curSeg >= 0){ lp[L.id] = {g: curG(), at: Date.now()}; store.set('lpos', lp); } }
+function saveL(){ if (L && L.kind === 'studio' && curSeg >= 0){ lp[L.id] = lpRec(curG()); store.set('lpos', lp); } }
 let lastCh = -1;
 au.addEventListener('timeupdate', () => { if (!L || L.kind !== 'studio') return; const g = curG(), k = curCh(g);
-  if (sleepEOC && lastCh >= 0 && k !== lastCh){ sleepEOC = false; $('#apsleep').value = '0'; au.pause(); }
-  lastCh = k; if (Date.now() - lastSave > 4000){ lastSave = Date.now(); saveL(); syncSoon(); } apSync(); });
+  if (sleepEOC && lastCh >= 0 && k !== lastCh){ sleepEOC = false; $('#apsleep').value = '0'; auWant = false; au.pause(); }
+  lastCh = k; if (!au.paused && au.readyState >= 3) auRetry = 0; if (Date.now() - lastSave > 4000){ lastSave = Date.now(); saveL(); syncSoon(); } apSync(); });
 au.addEventListener('play', () => apSync()); au.addEventListener('pause', () => { saveL(); syncNow(); apSync(); });
 au.addEventListener('ended', () => { if (!L || L.kind !== 'studio') return; if (curSeg < L.man.segs.length - 1) seekG(L.man.base[curSeg + 1], true); else { lp[L.id] = {g: 0, at: Date.now(), done: true}; store.set('lpos', lp); apSync(); const nx = nextBook(L.id); if (nx) setTimeout(() => listen(nx, 0), 800); } });
-au.addEventListener('error', () => { if (L && L.kind === 'studio') $('#apnote').textContent = 'The audio didn\'t load. Check your connection and press play again.'; });
+au.addEventListener('error', () => { if (!L || L.kind !== 'studio' || curSeg < 0) return;
+  if (auRetry < 4 && navigator.onLine !== false){ auRetry++; $('#apnote').textContent = 'Reconnecting…'; setTimeout(reloadAu, 700 * auRetry); }
+  else $('#apnote').textContent = 'The audio didn\'t load. Check your connection and press play again.'; });
 
 /* voice ticks from startReading */
 let vInfo = {i: 0, n: 1, t: ''};
 function voiceTick(i, n, t){ if (!L || L.kind !== 'voice' || !book || book.id !== L.id) return; vInfo = {i, n, t: t.replace(/\s+/g,' ').trim()}; apSync(); }
 
 function toggle(){ if (!L) return; setTimeout(syncNow, 300);
-  if (L.kind === 'studio'){ if (au.paused){ if (curSeg < 0) seekG(lp[L.id] && !lp[L.id].done ? lp[L.id].g : 0, true); else au.play().catch(()=>{}); } else au.pause(); }
+  if (L.kind === 'studio'){ if (au.paused){ auWant = true; if (curSeg < 0 || au.error){ auRetry = 0; reloadAu(); } else au.play().catch(()=>{}); } else { auWant = false; au.pause(); } }
   else { if (!speaking){ (async () => { if (!book || book.id !== L.id) await openBook(L.id, pos[L.id] ? pos[L.id].c : 0, 0, true); startReading(); })(); }
     else { paused = !paused; $('#ppause').textContent = paused ? '▶' : '❚❚'; try { if (useK()) paused ? kaud.pause() : kaud.play().catch(()=>{}); else if (useT()) paused ? tts.pause() : tts.resume(); else if (synth) paused ? synth.pause() : synth.resume(); } catch(e){} } }
   setTimeout(apSync, 50); }
@@ -706,7 +717,7 @@ $('#apx').onclick = closeAp; $('#mini').onclick = openAp;
 $('#apread').onclick = () => { if (!L) return; const id = L.id; const c = L.kind === 'studio' ? L.man.cl[curCh(curG())].i : ci; closeAp(); $('#mini').hidden = true; openBook(id, c, 0); };
 $('#apspeed').onchange = e => { const r = +e.target.value; if (L && L.kind === 'studio') au.playbackRate = r; else { prefs.rate = Math.min(2, r); store.set('prefs', prefs); $('#rate').value = prefs.rate; if (speaking){ const b = curBlock; stopReading(); startReading(b); } } };
 $('#apsleep').onchange = e => { clearTimeout(sleepT); sleepEOC = false; const v = e.target.value;
-  if (v === 'eoc') sleepEOC = true; else if (+v) sleepT = setTimeout(() => { if (L && L.kind === 'studio') au.pause(); else if (speaking) stopReading(); $('#apsleep').value = '0'; apSync(); }, +v * 60000); };
+  if (v === 'eoc') sleepEOC = true; else if (+v) sleepT = setTimeout(() => { if (L && L.kind === 'studio'){ auWant = false; au.pause(); } else if (speaking) stopReading(); $('#apsleep').value = '0'; apSync(); }, +v * 60000); };
 $('#apchb').onclick = async () => { if (!L) return; const d = dcache[L.id];
   const rows = L.kind === 'studio' ? L.man.cl.map((c,k) => `<li><button data-apc="${k}" aria-current="${k===curCh(curG())}">${esc(d && d.c[c.i] ? d.c[c.i].h : 'Part ' + (k+1))}<span>${hm(c.e - c.g)}</span></button></li>`)
     : (book ? book.c.map((c,k) => `<li><button data-apc="${k}" aria-current="${k===ci}">${esc(c.h)}</button></li>`) : []);
@@ -751,6 +762,11 @@ function syncSoon(){ clearTimeout(syncT); syncT = setTimeout(syncNow, 2500); }
 document.addEventListener('visibilitychange', () => { if (document.hidden){ saveL(); syncNow(); } });
 
 
+let audAt = 0;
+async function loadAud(){ audAt = Date.now(); const get = f => fetch(f + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
+  const [a, g] = await Promise.all([get('audio.json'), get('george.json')]); if (!a && !g) return; if (a) AUD0 = a; if (g) GAUD = g;
+  AUD = audPick(); countText(); renderChips(); renderShelves(); renderHero(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !OFFLINE && cat.length && Date.now() - audAt > 600000) loadAud(); });
 function route(){
   const m = location.hash.match(/^#read-([a-z0-9-]+)-(\d+)$/);
   if (m && cat.find(b => b.id === m[1])) { if (!book || book.id !== m[1] || $('#reader').hidden) openBook(m[1], +m[2]); }
@@ -761,7 +777,7 @@ if (synth) { fillVoices(); synth.onvoiceschanged = fillVoices; }
 window.claude?.use?.('tts').then(t => { if (t) { tts = t; fillVoices(); } }).catch(() => {});
 (OFFLINE ? loadScript('catalog.js', '__catalog') : fetch(LIB + 'catalog.json').then(r => r.json())).then(d => {
   cat = d; setMode(mode); route();
-  if (!OFFLINE) fetch('audio.json').then(r => r.ok ? r.json() : {}).then(a => { AUD0 = a || {}; AUD = audPick(); fetch('george.json').then(r => r.ok ? r.json() : {}).then(g => { GAUD = g || {}; AUD = audPick(); countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {}); countText(); renderChips(); renderShelves(); renderHero(); }).catch(() => {});
+  if (!OFFLINE) loadAud();
 }).catch(() => { $('#shelves').innerHTML = '<p class="empty">The catalog didn\'t load. Reload the page to try again.</p>'; });
 }
 </script>
