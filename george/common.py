@@ -49,7 +49,8 @@ def items(book, meta):
     out, first = [], True
     for ci, texts in chapters_with_text(book):
         if first:
-            texts = [f"{re.sub(r'[()]', '', meta['t'])}, by {meta['a']}. A Press Reader audio edition, read by George."] + texts
+            who = meta.get('say') or f"{re.sub(r'[()]', '', meta['t'])}, by {meta['a']}"  # 'say': opening words for books with no single author
+            texts = [f"{who}. A Press Reader audio edition, read by George."] + texts
             first = False
         cur, n, k = [], 0, 0
         for t in texts:
@@ -62,14 +63,18 @@ def items(book, meta):
 def est(item): return sum(len(t) for t in item[2]) / CPS
 
 _cat = None
+LOCAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib')  # books kept in this repo
 def catalog():
     global _cat
     if _cat is None:
         _cat = {b['id']: b for b in json.load(urllib.request.urlopen(LIB + 'catalog.json', timeout=60))}
+        p = os.path.join(LOCAL, 'catalog.json')
+        if os.path.exists(p): _cat.update({b['id']: b for b in json.load(open(p, encoding='utf-8'))})
     return _cat
 
 def load_book(bid):
-    raw = urllib.request.urlopen(LIB + bid + '.json.gz', timeout=120).read()
+    p = os.path.join(LOCAL, bid + '.json.gz')
+    raw = open(p, 'rb').read() if os.path.exists(p) else urllib.request.urlopen(LIB + bid + '.json.gz', timeout=120).read()
     return json.loads(gzip.decompress(raw).decode('utf-8'))
 
 def nice_name(meta):
