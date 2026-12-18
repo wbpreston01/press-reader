@@ -1,0 +1,25 @@
+name: Check site files
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the app's files are valid
+        run: |
+          python3 - <<'PY'
+          import json
+          from html.parser import HTMLParser
+          for f in ["george.json", "audio.json", "manifest.webmanifest"]:
+              json.load(open(f, encoding="utf-8"))
+              print("ok", f)
+          HTMLParser().feed(open("index.html", encoding="utf-8").read())
+          print("ok index.html")
+          PY
